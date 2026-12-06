@@ -25,6 +25,8 @@
     </script>
     <!-- Tesseract.js for client-side screenshot OCR -->
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <!-- SheetJS for client-side Excel (.xlsx / .xls) parsing -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 
     <!-- Firebase SDK Modular Imports -->
     <script type="module">
@@ -709,13 +711,15 @@
 
                 const rowJoined = row.join(' ');
                 if (rowJoined.includes('מדריכים') || rowJoined.includes('הדרכה')) {
-                    if (row.filter(c => String(c || '').trim()).length <= 2) {
+                    const nonEmptyCells = row.map(c => String(c || '').trim()).filter(Boolean);
+                    if (nonEmptyCells.length <= 2 || new Set(nonEmptyCells).size === 1) {
                         currentRole = 'הדרכה';
                         continue;
                     }
                 }
                 if (rowJoined.includes('דיילים')) {
-                    if (row.filter(c => String(c || '').trim()).length <= 2) {
+                    const nonEmptyCells = row.map(c => String(c || '').trim()).filter(Boolean);
+                    if (nonEmptyCells.length <= 2 || new Set(nonEmptyCells).size === 1) {
                         currentRole = 'דיילים';
                         continue;
                     }
@@ -771,6 +775,122 @@
                 timeSlots,
                 staff
             };
+        }
+
+        // ==========================================
+        // Excel Sheet & Cell Range Helpers
+        // ==========================================
+        function colIndexToExcelLetter(colIdx) {
+            let letter = '';
+            let n = colIdx;
+            while (n >= 0) {
+                letter = String.fromCharCode((n % 26) + 65) + letter;
+                n = Math.floor(n / 26) - 1;
+            }
+            return letter;
+        }
+
+        function excelLetterToColIndex(letters) {
+            let col = 0;
+            const upper = String(letters || '').toUpperCase();
+            for (let i = 0; i < upper.length; i++) {
+                col = col * 26 + (upper.charCodeAt(i) - 64);
+            }
+            return col - 1;
+        }
+
+        function formatExcelRange(sel) {
+            if (!sel) return '';
+            const r1 = Math.min(sel.startRow, sel.endRow);
+            const r2 = Math.max(sel.startRow, sel.endRow);
+            const c1 = Math.min(sel.startCol, sel.endCol);
+            const c2 = Math.max(sel.startCol, sel.endCol);
+            return `${colIndexToExcelLetter(c1)}${r1 + 1}:${colIndexToExcelLetter(c2)}${r2 + 1}`;
+        }
+
+        function parseExcelRangeString(rangeStr, maxRows, maxCols) {
+            const match = String(rangeStr || '').trim().match(/^([A-Za-z]+)(\d+)\s*:\s*([A-Za-z]+)(\d+)$/);
+            if (!match) return null;
+            const c1 = Math.max(0, Math.min(maxCols - 1, excelLetterToColIndex(match[1])));
+            const r1 = Math.max(0, Math.min(maxRows - 1, parseInt(match[2], 10) - 1));
+            const c2 = Math.max(0, Math.min(maxCols - 1, excelLetterToColIndex(match[3])));
+            const r2 = Math.max(0, Math.min(maxRows - 1, parseInt(match[4], 10) - 1));
+            return {
+                startRow: Math.min(r1, r2),
+                startCol: Math.min(c1, c2),
+                endRow: Math.max(r1, r2),
+                endCol: Math.max(c1, c2)
+            };
+        }
+
+        function detectInitialExcelBounds(sheetGrid) {
+            if (!Array.isArray(sheetGrid) || sheetGrid.length === 0) {
+                return { startRow: 0, startCol: 0, endRow: 0, endCol: 0 };
+            }
+            let minR = sheetGrid.length;
+            let maxR = 0;
+            let minC = (sheetGrid[0] || []).length;
+            let maxC = 0;
+            let found = false;
+
+            sheetGrid.forEach((row, r) => {
+                (row || []).forEach((cell, c) => {
+                    if (String(cell || '').trim() !== '') {
+                        found = true;
+                        if (r < minR) minR = r;
+                        if (r > maxR) maxR = r;
+                        if (c < minC) minC = c;
+                        if (c > maxC) maxC = c;
+                    }
+                });
+            });
+
+            if (!found) {
+                return {
+                    startRow: 0,
+                    startCol: 0,
+                    endRow: Math.max(0, sheetGrid.length - 1),
+                    endCol: Math.max(0, (sheetGrid[0] || []).length - 1)
+                };
+            }
+
+            return { startRow: minR, startCol: minC, endRow: maxR, endCol: maxC };
+        }
+
+        function extractSliceFromSheetGrid(sheetGrid, sel) {
+            if (!Array.isArray(sheetGrid) || sheetGrid.length === 0 || !sel) return [];
+            const r1 = Math.max(0, Math.min(sel.startRow, sel.endRow));
+            const r2 = Math.min(sheetGrid.length - 1, Math.max(sel.startRow, sel.endRow));
+            const c1 = Math.max(0, Math.min(sel.startCol, sel.endCol));
+            const c2 = Math.max(sel.startCol, sel.endCol);
+
+            const sliced = [];
+            for (let r = r1; r <= r2; r++) {
+                const row = sheetGrid[r] || [];
+                const slicedRow = [];
+                for (let c = c1; c <= c2; c++) {
+                    slicedRow.push(String(row[c] ?? '').trim());
+                }
+                sliced.push(slicedRow);
+            }
+
+            // If user selected only staff rows beneath a shared time-header row above, prepend that header row automatically
+            const hasTimeHeader = sliced.length > 0 && sliced[0].some(cell => /(\d{1,2}:\d{2})/.test(cell));
+            if (!hasTimeHeader && r1 > 0) {
+                for (let up = r1 - 1; up >= 0; up--) {
+                    const candidateRow = [];
+                    for (let c = c1; c <= c2; c++) {
+                        candidateRow.push(String(sheetGrid[up]?.[c] ?? '').trim());
+                    }
+                    const timeMatches = candidateRow.filter(cell => /(\d{1,2}:\d{2})/.test(cell)).length;
+                    if (timeMatches >= 2) {
+                        sliced.unshift(candidateRow);
+                        break;
+                    }
+                }
+            }
+
+            return sliced;
         }
 
         // ==========================================
@@ -1456,6 +1576,14 @@
             const [csvError, setCsvError] = useState('');
             const [isParsingFile, setIsParsingFile] = useState(false);
             const [isDraggingScheduleFile, setIsDraggingScheduleFile] = useState(false);
+
+            // Excel Workbook & Specific Cell Range Selection State
+            const [excelWorkbookData, setExcelWorkbookData] = useState(null);
+            const [activeExcelSheet, setActiveExcelSheet] = useState('');
+            const [excelSelection, setExcelSelection] = useState({ startRow: 0, startCol: 0, endRow: 0, endCol: 0 });
+            const [excelRangeInput, setExcelRangeInput] = useState('');
+            const [isDraggingExcelCells, setIsDraggingExcelCells] = useState(false);
+            const [showExcelCellPicker, setShowExcelCellPicker] = useState(false);
 
             const [isCloudConnected, setIsCloudConnected] = useState(false);
             const [isAdmin, setIsAdmin] = useState(false);
@@ -2183,6 +2311,8 @@
             };
 
             const openCsvEditorWithBoard = (board) => {
+                setExcelWorkbookData(null);
+                setShowExcelCellPicker(false);
                 setCsvModalMode('edit');
                 setCsvDateInput(board.date || '');
                 setCsvPreviewGrid(buildGridFromBoard(board));
@@ -2192,6 +2322,8 @@
             };
 
             const openAddNewScheduleDayModal = () => {
+                setExcelWorkbookData(null);
+                setShowExcelCellPicker(false);
                 const suggestedIso = getNextSuggestedIsoDate(scheduleData.days);
                 const label = formatIsoToDayLabel(suggestedIso);
                 setCsvModalMode('add');
@@ -2224,7 +2356,80 @@
 
                 try {
                     const fileName = file.name.toLowerCase();
-                    if (fileName.endsWith('.csv') || fileName.endsWith('.txt') || file.type === 'text/csv') {
+                    if (
+                        fileName.endsWith('.xlsx') ||
+                        fileName.endsWith('.xls') ||
+                        fileName.endsWith('.xlsm') ||
+                        fileName.endsWith('.ods')
+                    ) {
+                        if (!window.XLSX) {
+                            setCsvError('ספריית קריאת ה-Excel עדיין נטענת, נסה שוב בעוד רגע.');
+                        } else {
+                            const arrayBuffer = await file.arrayBuffer();
+                            const workbook = window.XLSX.read(arrayBuffer, { type: 'array' });
+                            const sheets = {};
+                            workbook.SheetNames.forEach((sheetName) => {
+                                const ws = workbook.Sheets[sheetName];
+                                const rawRows = window.XLSX.utils.sheet_to_json(ws, {
+                                    header: 1,
+                                    raw: false,
+                                    defval: ''
+                                });
+                                let maxCols = 0;
+                                rawRows.forEach(r => {
+                                    if (Array.isArray(r) && r.length > maxCols) maxCols = r.length;
+                                });
+                                maxCols = Math.max(maxCols, 1);
+                                const paddedRows = rawRows.map(r => {
+                                    const arr = new Array(maxCols).fill('');
+                                    if (Array.isArray(r)) {
+                                        r.forEach((val, idx) => {
+                                            arr[idx] = String(val ?? '').trim();
+                                        });
+                                    }
+                                    return arr;
+                                });
+
+                                // Propagate merged cell values so multi-slot merged assignments stay intact
+                                const merges = ws['!merges'] || [];
+                                merges.forEach(({ s, e }) => {
+                                    const baseVal = paddedRows[s.r]?.[s.c] ?? '';
+                                    if (baseVal !== '') {
+                                        for (let r = s.r; r <= e.r; r++) {
+                                            for (let c = s.c; c <= e.c; c++) {
+                                                if (paddedRows[r] && c < paddedRows[r].length && paddedRows[r][c] === '') {
+                                                    paddedRows[r][c] = baseVal;
+                                                }
+                                            }
+                                        }
+                                    }
+                                });
+
+                                sheets[sheetName] = paddedRows;
+                            });
+
+                            const firstSheet = workbook.SheetNames[0];
+                            const firstGrid = sheets[firstSheet] || [];
+                            const initialSel = detectInitialExcelBounds(firstGrid);
+                            const initialSlice = extractSliceFromSheetGrid(firstGrid, initialSel);
+
+                            setExcelWorkbookData({
+                                fileName: file.name,
+                                sheetNames: workbook.SheetNames,
+                                sheets
+                            });
+                            setActiveExcelSheet(firstSheet);
+                            setExcelSelection(initialSel);
+                            setExcelRangeInput(formatExcelRange(initialSel));
+                            setCsvPreviewGrid(initialSlice);
+                            setShowExcelCellPicker(true);
+                            if (!csvTitleInput || csvModalMode === 'edit') {
+                                setCsvTitleInput(file.name.replace(/\.[^/.]+$/, ''));
+                            }
+                        }
+                    } else if (fileName.endsWith('.csv') || fileName.endsWith('.txt') || file.type === 'text/csv') {
+                        setExcelWorkbookData(null);
+                        setShowExcelCellPicker(false);
                         const text = await file.text();
                         const grid = parseCsvTextToGrid(text);
                         if (grid.length < 2) {
@@ -2234,6 +2439,8 @@
                             setCsvTitleInput(file.name.replace(/\.[^/.]+$/, ''));
                         }
                     } else if (fileName.endsWith('.pdf') || file.type === 'application/pdf') {
+                        setExcelWorkbookData(null);
+                        setShowExcelCellPicker(false);
                         if (!window.pdfjsLib) {
                             setCsvError('ספריית קריאת ה-PDF עדיין נטענת, נסה שוב בעוד רגע.');
                         } else {
@@ -2264,6 +2471,8 @@
                             }
                         }
                     } else if (file.type.startsWith('image/')) {
+                        setExcelWorkbookData(null);
+                        setShowExcelCellPicker(false);
                         if (!window.Tesseract) {
                             setCsvError('ספריית זיהוי התמונות (OCR) עדיין נטענת.');
                         } else {
@@ -2277,7 +2486,7 @@
                             }
                         }
                     } else {
-                        setCsvError('פורמט קובץ לא נתמך. יש להעלות CSV, PDF או תמונה.');
+                        setCsvError('פורמט קובץ לא נתמך. יש להעלות Excel, CSV, PDF או תמונה.');
                     }
                 } catch (err) {
                     console.error('File parse error:', err);
@@ -2285,6 +2494,39 @@
                 } finally {
                     setIsParsingFile(false);
                 }
+            };
+
+            const handleSelectExcelSheet = (sheetName) => {
+                if (!excelWorkbookData?.sheets?.[sheetName]) return;
+                const grid = excelWorkbookData.sheets[sheetName];
+                const bounds = detectInitialExcelBounds(grid);
+                setActiveExcelSheet(sheetName);
+                setExcelSelection(bounds);
+                setExcelRangeInput(formatExcelRange(bounds));
+                setCsvError('');
+            };
+
+            const handleExcelRangeTextChange = (val) => {
+                setExcelRangeInput(val);
+                if (!excelWorkbookData || !activeExcelSheet) return;
+                const grid = excelWorkbookData.sheets[activeExcelSheet] || [];
+                const parsed = parseExcelRangeString(val, grid.length, (grid[0] || []).length);
+                if (parsed) {
+                    setExcelSelection(parsed);
+                }
+            };
+
+            const handleConfirmExcelCellSelection = () => {
+                if (!excelWorkbookData || !activeExcelSheet) return;
+                const grid = excelWorkbookData.sheets[activeExcelSheet] || [];
+                const sliced = extractSliceFromSheetGrid(grid, excelSelection);
+                if (sliced.length < 2) {
+                    setCsvError('יש לבחור טווח של לפחות 2 שורות (שורת שעות ושורת עובדים).');
+                    return;
+                }
+                setCsvError('');
+                setCsvPreviewGrid(sliced);
+                setShowExcelCellPicker(false);
             };
 
             const handleUpdateCsvCell = (rIdx, cIdx, val) => {
@@ -2311,9 +2553,16 @@
             };
 
             const handleApplyCsvToBoard = () => {
-                const parsedBoard = parseGridToShiftBoard(csvPreviewGrid, csvTitleInput);
+                let gridToParse = csvPreviewGrid;
+                if (excelWorkbookData && showExcelCellPicker && activeExcelSheet) {
+                    const sheetGrid = excelWorkbookData.sheets[activeExcelSheet] || [];
+                    gridToParse = extractSliceFromSheetGrid(sheetGrid, excelSelection);
+                    setCsvPreviewGrid(gridToParse);
+                }
+
+                const parsedBoard = parseGridToShiftBoard(gridToParse, csvTitleInput);
                 if (!parsedBoard) {
-                    setCsvError('לא ניתן לבנות לוח מהנתונים. ודא שיש שורת כותרת ושורות עובדים.');
+                    setCsvError('לא ניתן לבנות לוח מהתאים שנבחרו. ודא שיש שורת שעות ושורות עובדים.');
                     return;
                 }
 
@@ -3117,10 +3366,10 @@
                                         {isAdmin && (
                                             <div className="flex flex-wrap items-center gap-1.5">
                                                 <label className="cursor-pointer bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm transition inline-flex items-center gap-1.5">
-                                                    <span>📤 CSV / PDF / תמונה</span>
+                                                    <span>📊 Excel / CSV / PDF / תמונה</span>
                                                     <input
                                                         type="file"
-                                                        accept=".csv,.txt,.pdf,image/*"
+                                                        accept=".xlsx,.xls,.xlsm,.ods,.csv,.txt,.pdf,image/*"
                                                         className="hidden"
                                                         onChange={(e) => {
                                                             const f = e.target.files?.[0];
@@ -3759,7 +4008,7 @@
                             </button>
                             {isAdmin && (
                                 <div className="text-xs text-slate-500 dark:text-slate-400 font-medium flex items-center gap-2 bg-slate-100 dark:bg-slate-800 px-3.5 py-1 rounded-full border border-slate-200 dark:border-slate-700">
-                                    <span>גרסה 1.63</span>
+                                    <span>גרסה 1.64</span>
                                     <span>•</span>
                                     <span>עודכן לאחרונה: 06/12/2026</span>
                                 </div>
@@ -3817,21 +4066,26 @@
                         </div>
                     )}
 
-                    {/* Modal: Admin CSV / PDF / Image Import, Add Day & Table Editor */}
+                    {/* Modal: Admin Excel / CSV / PDF / Image Import, Add Day & Table Editor */}
                     {isAdmin && showCsvModal && (
-                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                        <div
+                            onMouseUp={() => setIsDraggingExcelCells(false)}
+                            className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+                        >
                             <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-5xl w-full max-h-[90vh] p-6 shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col gap-4">
                                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
                                     <div>
                                         <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
                                             {csvModalMode === 'add'
                                                 ? '📅 הוספת יום חדש ללוח השיבוצים'
-                                                : '📤 ייבוא ועריכת יום בלוח השיבוצים (CSV / PDF / תמונה)'}
+                                                : '📊 ייבוא ועריכת יום בלוח השיבוצים (Excel / CSV / PDF / תמונה)'}
                                         </h3>
                                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                                            {csvModalMode === 'add'
-                                                ? 'בחרו תאריך, העלו קובץ או ערכו את הטבלה המוכנה ולחצו על "שמור יום חדש בלו״ז"'
-                                                : 'ניתן לערוך כל תא בטבלה לפני השמירה, להוסיף עובדים, לייצא ל-CSV או לשחזר את לוח ברירת המחדל'}
+                                            {excelWorkbookData && showExcelCellPicker
+                                                ? 'סמנו בגיליון האקסל למטה את טווח התאים הספציפי של הלו״ז הנוכחי (גרירה עם העכבר או הקלדת טווח כמו A1:P22)'
+                                                : csvModalMode === 'add'
+                                                    ? 'בחרו תאריך, העלו קובץ אקסל/CSV או ערכו את הטבלה המוכנה ולחצו על "שמור יום חדש בלו״ז"'
+                                                    : 'ניתן לערוך כל תא בטבלה לפני השמירה, להוסיף עובדים, לייצא ל-CSV או לשחזר את לוח ברירת המחדל'}
                                         </p>
                                     </div>
                                     <button
@@ -3866,10 +4120,10 @@
                                 {/* Quick Actions Row */}
                                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                                     <label className="cursor-pointer bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition">
-                                        <span>📂 ייבוא מקובץ (CSV / PDF / תמונה)</span>
+                                        <span>📂 ייבוא מקובץ (Excel / CSV / PDF / תמונה)</span>
                                         <input
                                             type="file"
-                                            accept=".csv,.txt,.pdf,image/*"
+                                            accept=".xlsx,.xls,.xlsm,.ods,.csv,.txt,.pdf,image/*"
                                             className="hidden"
                                             onChange={(e) => {
                                                 const f = e.target.files?.[0];
@@ -3878,39 +4132,75 @@
                                             }}
                                         />
                                     </label>
-                                    {csvModalMode === 'add' && (
+                                    {excelWorkbookData && (
+                                        <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowExcelCellPicker(true)}
+                                                className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
+                                                    showExcelCellPicker
+                                                        ? 'bg-emerald-600 text-white shadow-2xs'
+                                                        : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
+                                                }`}
+                                            >
+                                                🔲 בחירת תאים מהאקסל
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handleConfirmExcelCellSelection}
+                                                className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
+                                                    !showExcelCellPicker
+                                                        ? 'bg-emerald-600 text-white shadow-2xs'
+                                                        : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
+                                                }`}
+                                            >
+                                                ✏️ עריכת הטבלה שנבחרה
+                                            </button>
+                                        </div>
+                                    )}
+                                    {csvModalMode === 'add' && !showExcelCellPicker && (
                                         <>
                                             <button
                                                 type="button"
-                                                onClick={() => setCsvPreviewGrid(buildGridFromBoard(activeShiftBoard))}
+                                                onClick={() => {
+                                                    setExcelWorkbookData(null);
+                                                    setCsvPreviewGrid(buildGridFromBoard(activeShiftBoard));
+                                                }}
                                                 className="bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 text-teal-800 dark:text-teal-300 border border-teal-300 dark:border-teal-800 text-xs font-bold px-3 py-2 rounded-xl transition"
                                             >
                                                 📋 שכפל מ-{activeShiftBoard.label || 'היום הנוכחי'}
                                             </button>
                                             <button
                                                 type="button"
-                                                onClick={() => setCsvPreviewGrid(buildBlankScheduleGrid())}
+                                                onClick={() => {
+                                                    setExcelWorkbookData(null);
+                                                    setCsvPreviewGrid(buildBlankScheduleGrid());
+                                                }}
                                                 className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-2 rounded-xl transition"
                                             >
                                                 🆕 טבלה חדשה ריקה
                                             </button>
                                         </>
                                     )}
-                                    <button
-                                        type="button"
-                                        onClick={handleAddCsvRow}
-                                        className="bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 text-xs font-bold px-3 py-2 rounded-xl transition"
-                                    >
-                                        + הוסף שורה
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={handleExportShiftBoardCsv}
-                                        className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-2 rounded-xl transition"
-                                    >
-                                        ⬇️ ייצוא CSV
-                                    </button>
-                                    {csvModalMode === 'edit' && (
+                                    {!showExcelCellPicker && (
+                                        <>
+                                            <button
+                                                type="button"
+                                                onClick={handleAddCsvRow}
+                                                className="bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 text-xs font-bold px-3 py-2 rounded-xl transition"
+                                            >
+                                                + הוסף שורה
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handleExportShiftBoardCsv}
+                                                className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-2 rounded-xl transition"
+                                            >
+                                                ⬇️ ייצוא CSV
+                                            </button>
+                                        </>
+                                    )}
+                                    {csvModalMode === 'edit' && !showExcelCellPicker && (
                                         <button
                                             type="button"
                                             onClick={handleResetDefaultShiftBoard}
@@ -3933,48 +4223,222 @@
                                     </div>
                                 )}
 
-                                {csvLongBreakWarnings.length > 0 && (
+                                {!showExcelCellPicker && csvLongBreakWarnings.length > 0 && (
                                     <div className="bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-bold px-4 py-2.5 rounded-xl shrink-0">
                                         ⚠️ שימו לב — הפסקה של יותר מחצי שעה: {csvLongBreakWarnings.map(w => `${w.name} (${w.breakSlots.join(', ')})`).join(' | ')}
                                     </div>
                                 )}
 
-                                {/* Editable Preview Table */}
-                                <div className="flex-1 overflow-auto border border-slate-200 dark:border-slate-700 rounded-2xl">
-                                    <table className="w-full text-right border-collapse text-xs">
-                                        <tbody>
-                                            {csvPreviewGrid.map((row, rIdx) => (
-                                                <tr
-                                                    key={rIdx}
-                                                    className={rIdx === 0 ? 'bg-slate-100 dark:bg-slate-800 font-bold' : 'border-t border-slate-100 dark:border-slate-800'}
-                                                >
-                                                    <td className="px-2 py-1 text-center border-l border-slate-200 dark:border-slate-700 w-8">
-                                                        {rIdx > 0 && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleRemoveCsvRow(rIdx)}
-                                                                className="text-slate-400 hover:text-rose-600 font-bold"
-                                                                title="הסר שורה"
-                                                            >
-                                                                ✕
-                                                            </button>
-                                                        )}
-                                                    </td>
-                                                    {row.map((cell, cIdx) => (
-                                                        <td key={cIdx} className="p-1 border-l border-slate-200/70 dark:border-slate-700/70 min-w-[95px]">
-                                                            <input
-                                                                type="text"
-                                                                value={cell}
-                                                                onChange={(e) => handleUpdateCsvCell(rIdx, cIdx, e.target.value)}
-                                                                className="w-full bg-transparent focus:bg-white dark:focus:bg-slate-800 px-2 py-1 rounded border border-transparent focus:border-emerald-500 outline-none text-slate-800 dark:text-slate-100"
-                                                            />
-                                                        </td>
+                                {/* Interactive Excel Sheet & Cell Range Selector */}
+                                {excelWorkbookData && showExcelCellPicker ? (() => {
+                                    const currentSheetGrid = excelWorkbookData.sheets[activeExcelSheet] || [];
+                                    const colCount = (currentSheetGrid[0] || []).length;
+                                    const rMin = Math.min(excelSelection.startRow, excelSelection.endRow);
+                                    const rMax = Math.max(excelSelection.startRow, excelSelection.endRow);
+                                    const cMin = Math.min(excelSelection.startCol, excelSelection.endCol);
+                                    const cMax = Math.max(excelSelection.startCol, excelSelection.endCol);
+                                    const selectedRowsCount = Math.max(0, rMax - rMin + 1);
+                                    const selectedColsCount = Math.max(0, cMax - cMin + 1);
+
+                                    return (
+                                        <div className="flex-1 min-h-0 flex flex-col gap-2.5">
+                                            {/* Sheet Tabs + Range Input Bar */}
+                                            <div className="bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <span className="text-xs font-extrabold text-emerald-900 dark:text-emerald-200">
+                                                        📑 גיליונות בקובץ:
+                                                    </span>
+                                                    {excelWorkbookData.sheetNames.map((sName) => (
+                                                        <button
+                                                            key={sName}
+                                                            type="button"
+                                                            onClick={() => handleSelectExcelSheet(sName)}
+                                                            className={`px-3 py-1 rounded-xl text-xs font-bold transition border ${
+                                                                activeExcelSheet === sName
+                                                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                                                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100'
+                                                            }`}
+                                                        >
+                                                            {sName}
+                                                        </button>
                                                     ))}
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <div className="flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-xl px-2.5 py-1">
+                                                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">טווח תאים:</span>
+                                                        <input
+                                                            type="text"
+                                                            dir="ltr"
+                                                            value={excelRangeInput}
+                                                            onChange={(e) => handleExcelRangeTextChange(e.target.value)}
+                                                            placeholder="A1:P22"
+                                                            className="w-24 bg-transparent text-xs font-mono font-extrabold text-emerald-700 dark:text-emerald-300 focus:outline-none text-center"
+                                                        />
+                                                    </div>
+                                                    <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                                                        ({selectedRowsCount} שורות × {selectedColsCount} עמודות)
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const fullBounds = {
+                                                                startRow: 0,
+                                                                startCol: 0,
+                                                                endRow: Math.max(0, currentSheetGrid.length - 1),
+                                                                endCol: Math.max(0, colCount - 1)
+                                                            };
+                                                            setExcelSelection(fullBounds);
+                                                            setExcelRangeInput(formatExcelRange(fullBounds));
+                                                        }}
+                                                        className="bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-[11px] font-bold px-2.5 py-1 rounded-xl transition"
+                                                    >
+                                                        בחר הכל
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleConfirmExcelCellSelection}
+                                                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold px-3.5 py-1.5 rounded-xl shadow-2xs transition"
+                                                    >
+                                                        ✓ טען תאים נבחרים לעריכה
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            {/* Interactive Excel Cells Matrix */}
+                                            <div className="flex-1 min-h-0 overflow-auto border-2 border-emerald-300 dark:border-emerald-800 rounded-2xl select-none bg-white dark:bg-slate-900">
+                                                <table className="w-full text-right border-separate border-spacing-0 text-xs">
+                                                    <thead className="sticky top-0 z-20">
+                                                        <tr className="bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                                                            <th className="sticky right-0 z-30 bg-slate-300 dark:bg-slate-700 px-2 py-1 text-center font-mono text-[11px] border-b border-l border-slate-400 dark:border-slate-600 w-10">
+                                                                #
+                                                            </th>
+                                                            {Array.from({ length: colCount }).map((_, cIdx) => {
+                                                                const isColInRange = cIdx >= cMin && cIdx <= cMax;
+                                                                return (
+                                                                    <th
+                                                                        key={cIdx}
+                                                                        dir="ltr"
+                                                                        className={`px-2 py-1 text-center font-mono text-[11px] font-extrabold border-b border-l border-slate-300 dark:border-slate-700 ${
+                                                                            isColInRange
+                                                                                ? 'bg-emerald-600 text-white'
+                                                                                : 'bg-slate-200 dark:bg-slate-800'
+                                                                        }`}
+                                                                    >
+                                                                        {colIndexToExcelLetter(cIdx)}
+                                                                    </th>
+                                                                );
+                                                            })}
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {currentSheetGrid.map((row, rIdx) => {
+                                                            const isRowInRange = rIdx >= rMin && rIdx <= rMax;
+                                                            return (
+                                                                <tr key={rIdx}>
+                                                                    <td
+                                                                        className={`sticky right-0 z-10 px-2 py-1 text-center font-mono text-[11px] font-extrabold border-b border-l border-slate-300 dark:border-slate-700 ${
+                                                                            isRowInRange
+                                                                                ? 'bg-emerald-600 text-white'
+                                                                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                                                                        }`}
+                                                                    >
+                                                                        {rIdx + 1}
+                                                                    </td>
+                                                                    {row.map((cell, cIdx) => {
+                                                                        const isSelected = rIdx >= rMin && rIdx <= rMax && cIdx >= cMin && cIdx <= cMax;
+                                                                        return (
+                                                                            <td
+                                                                                key={cIdx}
+                                                                                onMouseDown={(e) => {
+                                                                                    if (e.shiftKey) {
+                                                                                        const nextSel = {
+                                                                                            startRow: excelSelection.startRow,
+                                                                                            startCol: excelSelection.startCol,
+                                                                                            endRow: rIdx,
+                                                                                            endCol: cIdx
+                                                                                        };
+                                                                                        setExcelSelection(nextSel);
+                                                                                        setExcelRangeInput(formatExcelRange(nextSel));
+                                                                                    } else {
+                                                                                        setIsDraggingExcelCells(true);
+                                                                                        const nextSel = {
+                                                                                            startRow: rIdx,
+                                                                                            startCol: cIdx,
+                                                                                            endRow: rIdx,
+                                                                                            endCol: cIdx
+                                                                                        };
+                                                                                        setExcelSelection(nextSel);
+                                                                                        setExcelRangeInput(formatExcelRange(nextSel));
+                                                                                    }
+                                                                                }}
+                                                                                onMouseEnter={() => {
+                                                                                    if (!isDraggingExcelCells) return;
+                                                                                    const nextSel = {
+                                                                                        startRow: excelSelection.startRow,
+                                                                                        startCol: excelSelection.startCol,
+                                                                                        endRow: rIdx,
+                                                                                        endCol: cIdx
+                                                                                    };
+                                                                                    setExcelSelection(nextSel);
+                                                                                    setExcelRangeInput(formatExcelRange(nextSel));
+                                                                                }}
+                                                                                className={`px-2 py-1.5 border-b border-l border-slate-200 dark:border-slate-700/80 whitespace-nowrap cursor-cell transition-colors ${
+                                                                                    isSelected
+                                                                                        ? 'bg-emerald-100/90 dark:bg-emerald-900/50 text-emerald-950 dark:text-emerald-100 font-bold ring-1 ring-inset ring-emerald-400/60'
+                                                                                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                                                                                }`}
+                                                                            >
+                                                                                {cell}
+                                                                            </td>
+                                                                        );
+                                                                    })}
+                                                                </tr>
+                                                            );
+                                                        })}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    );
+                                })() : (
+                                    /* Editable Preview Table */
+                                    <div className="flex-1 overflow-auto border border-slate-200 dark:border-slate-700 rounded-2xl">
+                                        <table className="w-full text-right border-collapse text-xs">
+                                            <tbody>
+                                                {csvPreviewGrid.map((row, rIdx) => (
+                                                    <tr
+                                                        key={rIdx}
+                                                        className={rIdx === 0 ? 'bg-slate-100 dark:bg-slate-800 font-bold' : 'border-t border-slate-100 dark:border-slate-800'}
+                                                    >
+                                                        <td className="px-2 py-1 text-center border-l border-slate-200 dark:border-slate-700 w-8">
+                                                            {rIdx > 0 && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleRemoveCsvRow(rIdx)}
+                                                                    className="text-slate-400 hover:text-rose-600 font-bold"
+                                                                    title="הסר שורה"
+                                                                >
+                                                                    ✕
+                                                                </button>
+                                                            )}
+                                                        </td>
+                                                        {row.map((cell, cIdx) => (
+                                                            <td key={cIdx} className="p-1 border-l border-slate-200/70 dark:border-slate-700/70 min-w-[95px]">
+                                                                <input
+                                                                    type="text"
+                                                                    value={cell}
+                                                                    onChange={(e) => handleUpdateCsvCell(rIdx, cIdx, e.target.value)}
+                                                                    className="w-full bg-transparent focus:bg-white dark:focus:bg-slate-800 px-2 py-1 rounded border border-transparent focus:border-emerald-500 outline-none text-slate-800 dark:text-slate-100"
+                                                                />
+                                                            </td>
+                                                        ))}
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
 
                                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 shrink-0">
                                     <button
