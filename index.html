@@ -241,8 +241,13 @@
         // ==========================================
         // Shift & Station Board Data & Helpers
         // ==========================================
+        const DEFAULT_DAY_ID = 'day-2026-12-06';
+
         const DEFAULT_SHIFT_BOARD = {
-            revision: 3,
+            id: DEFAULT_DAY_ID,
+            date: '2026-12-06',
+            label: 'ראשון 06.12',
+            revision: 4,
             title: 'לוח שיבוץ עמדות ומתחמים - ראשון 06.12',
             updatedAt: '06/12/2026',
             timeSlots: [
@@ -455,6 +460,99 @@
             ]
         };
 
+        const DEFAULT_SCHEDULE_DATA = {
+            revision: 4,
+            activeDayId: DEFAULT_DAY_ID,
+            days: [DEFAULT_SHIFT_BOARD]
+        };
+
+        const FULL_WEEKDAY_NAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+
+        function formatIsoToDayLabel(isoDate) {
+            if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+            const [y, m, d] = isoDate.split('-').map(Number);
+            const dt = new Date(y, m - 1, d);
+            const dayName = FULL_WEEKDAY_NAMES[dt.getDay()] || '';
+            return `${dayName} ${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}`;
+        }
+
+        function extractDayLabelFromTitle(title, fallbackIso) {
+            if (fallbackIso) {
+                const byDate = formatIsoToDayLabel(fallbackIso);
+                if (byDate) return byDate;
+            }
+            const clean = String(title || '').trim();
+            if (clean.includes(' - ')) {
+                return clean.split(' - ').pop().trim();
+            }
+            return clean || 'יום פעילות';
+        }
+
+        function getNextSuggestedIsoDate(days) {
+            const isoDates = (days || [])
+                .map(d => d.date)
+                .filter(d => d && /^\d{4}-\d{2}-\d{2}$/.test(d))
+                .sort();
+            if (isoDates.length === 0) return getTodayIsoString();
+            const last = isoDates[isoDates.length - 1];
+            const [y, m, d] = last.split('-').map(Number);
+            const nextDt = new Date(y, m - 1, d + 1);
+            const ny = nextDt.getFullYear();
+            const nm = String(nextDt.getMonth() + 1).padStart(2, '0');
+            const nd = String(nextDt.getDate()).padStart(2, '0');
+            return `${ny}-${nm}-${nd}`;
+        }
+
+        function normalizeScheduleData(raw) {
+            if (!raw || typeof raw !== 'object') return DEFAULT_SCHEDULE_DATA;
+
+            // Multi-day format
+            if (Array.isArray(raw.days) && raw.days.length > 0) {
+                const normalizedDays = raw.days.map((day, idx) => {
+                    if (day.id === DEFAULT_DAY_ID && day.title === DEFAULT_SHIFT_BOARD.title && (!day.revision || day.revision < 3)) {
+                        return DEFAULT_SHIFT_BOARD;
+                    }
+                    const id = day.id || `day-${idx}-${Date.now()}`;
+                    return {
+                        ...day,
+                        id,
+                        date: day.date || '',
+                        label: day.label || extractDayLabelFromTitle(day.title, day.date),
+                        timeSlots: Array.isArray(day.timeSlots) && day.timeSlots.length > 0 ? day.timeSlots : DEFAULT_SHIFT_BOARD.timeSlots,
+                        staff: Array.isArray(day.staff) ? day.staff : []
+                    };
+                });
+                const validActiveId = normalizedDays.some(d => d.id === raw.activeDayId)
+                    ? raw.activeDayId
+                    : normalizedDays[0].id;
+                return {
+                    revision: raw.revision || 4,
+                    activeDayId: validActiveId,
+                    days: normalizedDays
+                };
+            }
+
+            // Legacy single-day format migration
+            if (Array.isArray(raw.staff) && raw.staff.length > 0 && raw.staff[0]?.id !== 'staff-1') {
+                if (raw.title === DEFAULT_SHIFT_BOARD.title && (!raw.revision || raw.revision < 3)) {
+                    return DEFAULT_SCHEDULE_DATA;
+                }
+                const singleDay = {
+                    ...raw,
+                    id: raw.id || DEFAULT_DAY_ID,
+                    date: raw.date || '2026-12-06',
+                    label: raw.label || extractDayLabelFromTitle(raw.title, raw.date || '2026-12-06')
+                };
+                return {
+                    revision: raw.revision || 4,
+                    activeDayId: singleDay.id,
+                    days: [singleDay]
+                };
+            }
+
+            return DEFAULT_SCHEDULE_DATA;
+        }
+
         function formatSlotRange(slot) {
             if (!slot || !slot.includes(':')) return slot || '';
             const [hStr, mStr] = slot.split(':');
@@ -584,8 +682,14 @@
             if (!Array.isArray(grid) || grid.length < 2) return null;
             const headerRow = grid[0];
             const slotColumns = [];
+            let roleColIdx = -1;
+
             headerRow.forEach((cell, idx) => {
-                const match = String(cell || '').match(/(\d{1,2}:\d{2})/);
+                const cellStr = String(cell || '').trim();
+                if (cellStr.includes('תפקיד')) {
+                    roleColIdx = idx;
+                }
+                const match = cellStr.match(/(\d{1,2}:\d{2})/);
                 if (match) {
                     const normalizedSlot = match[1].padStart(5, '0');
                     slotColumns.push({ colIdx: idx, slot: normalizedSlot });
@@ -617,9 +721,17 @@
                     }
                 }
 
-                // Detect name column (first or last non-time text cell)
                 let name = '';
                 let role = currentRole;
+
+                if (roleColIdx !== -1 && row[roleColIdx]) {
+                    const rawRole = String(row[roleColIdx]).trim();
+                    if (rawRole.includes('הדרכה') || rawRole.includes('מדריכ')) {
+                        role = 'הדרכה';
+                    } else if (rawRole.includes('דייל')) {
+                        role = 'דיילים';
+                    }
+                }
 
                 if (slotColumns.length > 0) {
                     const nameColIdx = slotColumns[0].colIdx > 0 ? 0 : row.length - 1;
@@ -636,8 +748,9 @@
                         assignments[slot] = String(row[colIdx] || '').trim() || 'מסתובב';
                     });
                 } else {
+                    const startOffset = roleColIdx === 1 ? 2 : 1;
                     timeSlots.forEach((slot, idx) => {
-                        assignments[slot] = String(row[idx + 1] || '').trim() || 'מסתובב';
+                        assignments[slot] = String(row[idx + startOffset] || '').trim() || 'מסתובב';
                     });
                 }
 
@@ -1293,22 +1406,40 @@
             const [isEditingWhatsapp, setIsEditingWhatsapp] = useState(false);
             const [whatsappDraft, setWhatsappDraft] = useState(INITIAL_WHATSAPP_NUMBERS);
 
-            // Shift & Station Board State
-            const [shiftBoard, setShiftBoard] = useState(() => {
+            // Multi-Day Shift & Station Board State
+            const [scheduleData, setScheduleData] = useState(() => {
                 try {
                     const saved = localStorage.getItem('garden_shift_board');
                     if (saved) {
-                        const parsed = JSON.parse(saved);
-                        if (parsed && Array.isArray(parsed.staff) && parsed.staff.length > 0 && parsed.staff[0]?.id !== 'staff-1') {
-                            if (parsed.title === DEFAULT_SHIFT_BOARD.title && (!parsed.revision || parsed.revision < DEFAULT_SHIFT_BOARD.revision)) {
-                                return DEFAULT_SHIFT_BOARD;
-                            }
-                            return parsed;
-                        }
+                        return normalizeScheduleData(JSON.parse(saved));
                     }
                 } catch (e) {}
-                return DEFAULT_SHIFT_BOARD;
+                return DEFAULT_SCHEDULE_DATA;
             });
+            const [selectedScheduleDayId, setSelectedScheduleDayId] = useState(() => {
+                try {
+                    const saved = localStorage.getItem('garden_shift_board');
+                    const parsed = saved ? normalizeScheduleData(JSON.parse(saved)) : DEFAULT_SCHEDULE_DATA;
+                    const todayIso = getTodayIsoString();
+                    const todayDay = parsed.days.find(d => d.date === todayIso);
+                    return todayDay ? todayDay.id : parsed.activeDayId;
+                } catch (e) {
+                    return DEFAULT_DAY_ID;
+                }
+            });
+            const [confirmDeleteDayId, setConfirmDeleteDayId] = useState(null);
+
+            const activeShiftBoard = useMemo(() => {
+                const days = scheduleData.days || [DEFAULT_SHIFT_BOARD];
+                return days.find(d => d.id === selectedScheduleDayId) || days[0];
+            }, [scheduleData, selectedScheduleDayId]);
+
+            const tvShiftBoard = useMemo(() => {
+                const days = scheduleData.days || [DEFAULT_SHIFT_BOARD];
+                const todayIso = getTodayIsoString();
+                return days.find(d => d.date === todayIso) || activeShiftBoard;
+            }, [scheduleData, activeShiftBoard]);
+
             const [scheduleSubView, setScheduleSubView] = useState('tv'); // 'tv' | 'stations' | 'table'
             const [selectedSlotIndex, setSelectedSlotIndex] = useState(() =>
                 getCurrentHalfHourIndex(DEFAULT_SHIFT_BOARD.timeSlots)
@@ -1316,8 +1447,10 @@
             const [autoSyncSlot, setAutoSyncSlot] = useState(true);
             const [selectedPersonModal, setSelectedPersonModal] = useState(null);
 
-            // Admin CSV / PDF / Image Import Modal State
+            // Admin CSV / PDF / Image & Add-Day Modal State
             const [showCsvModal, setShowCsvModal] = useState(false);
+            const [csvModalMode, setCsvModalMode] = useState('edit'); // 'edit' | 'add'
+            const [csvDateInput, setCsvDateInput] = useState('');
             const [csvPreviewGrid, setCsvPreviewGrid] = useState([]);
             const [csvTitleInput, setCsvTitleInput] = useState('');
             const [csvError, setCsvError] = useState('');
@@ -1430,13 +1563,11 @@
                         const shiftBoardDocRef = doc(db, 'clore_settings', 'shift_board');
                         unsubShiftBoard = onSnapshot(shiftBoardDocRef, (docSnap) => {
                             if (docSnap.exists()) {
-                                const data = docSnap.data();
-                                if (data && Array.isArray(data.staff) && data.staff.length > 0) {
-                                    if (data.title === DEFAULT_SHIFT_BOARD.title && (!data.revision || data.revision < DEFAULT_SHIFT_BOARD.revision)) {
-                                        return;
-                                    }
-                                    setShiftBoard(data);
-                                }
+                                const normalized = normalizeScheduleData(docSnap.data());
+                                setScheduleData(normalized);
+                                setSelectedScheduleDayId(prevId =>
+                                    normalized.days.some(d => d.id === prevId) ? prevId : normalized.activeDayId
+                                );
                             }
                         }, (err) => {
                             console.warn("Firestore shift_board snapshot error:", err);
@@ -1469,19 +1600,19 @@
             }, [whatsappNumbers]);
 
             useEffect(() => {
-                localStorage.setItem('garden_shift_board', JSON.stringify(shiftBoard));
-            }, [shiftBoard]);
+                localStorage.setItem('garden_shift_board', JSON.stringify(scheduleData));
+            }, [scheduleData]);
 
             // Auto-sync current half-hour slot every 30s
             useEffect(() => {
                 if (!autoSyncSlot) return;
                 const syncNow = () => {
-                    setSelectedSlotIndex(getCurrentHalfHourIndex(shiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots));
+                    setSelectedSlotIndex(getCurrentHalfHourIndex(activeShiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots));
                 };
                 syncNow();
                 const timer = setInterval(syncNow, 30000);
                 return () => clearInterval(timer);
-            }, [autoSyncSlot, shiftBoard.timeSlots]);
+            }, [autoSyncSlot, activeShiftBoard.timeSlots]);
 
             // Clipboard screenshot paste (Admin only, inside schedule view)
             useEffect(() => {
@@ -2026,26 +2157,67 @@
             };
 
             // ==========================================
-            // Shift Board File Import / Edit / Export (Admin Only)
+            // Shift Board File Import / Multi-Day / Export (Admin Only)
             // ==========================================
-            const openCsvEditorWithBoard = (board) => {
+            const buildGridFromBoard = (board) => {
                 const slots = board.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
-                const header = ['שם', ...slots.map(formatSlotRange)];
+                const header = ['שם', 'תפקיד', ...slots.map(formatSlotRange)];
                 const rows = [header];
                 (board.staff || []).forEach(person => {
                     rows.push([
                         person.name,
+                        person.role || 'דיילים',
                         ...slots.map(s => person.assignments?.[s] || 'מסתובב')
                     ]);
                 });
-                setCsvPreviewGrid(rows);
+                return rows;
+            };
+
+            const buildBlankScheduleGrid = () => {
+                const slots = DEFAULT_SHIFT_BOARD.timeSlots;
+                return [
+                    ['שם', 'תפקיד', ...slots.map(formatSlotRange)],
+                    ['שם דייל/ת 1', 'דיילים', ...slots.map(() => 'מסתובב')],
+                    ['שם מדריך/ה 1', 'הדרכה', ...slots.map(() => 'מסתובב')]
+                ];
+            };
+
+            const openCsvEditorWithBoard = (board) => {
+                setCsvModalMode('edit');
+                setCsvDateInput(board.date || '');
+                setCsvPreviewGrid(buildGridFromBoard(board));
                 setCsvTitleInput(board.title || 'לוח שיבוץ מעודכן');
                 setCsvError('');
                 setShowCsvModal(true);
             };
 
-            const handleScheduleFileUpload = async (file) => {
+            const openAddNewScheduleDayModal = () => {
+                const suggestedIso = getNextSuggestedIsoDate(scheduleData.days);
+                const label = formatIsoToDayLabel(suggestedIso);
+                setCsvModalMode('add');
+                setCsvDateInput(suggestedIso);
+                setCsvTitleInput(label ? `לוח שיבוץ עמדות ומתחמים - ${label}` : 'לוח שיבוץ עמדות ומתחמים - יום חדש');
+                setCsvPreviewGrid(buildGridFromBoard(activeShiftBoard));
+                setCsvError('');
+                setShowCsvModal(true);
+            };
+
+            const handleScheduleDateChange = (newIso) => {
+                setCsvDateInput(newIso);
+                const label = formatIsoToDayLabel(newIso);
+                if (label) {
+                    setCsvTitleInput(`לוח שיבוץ עמדות ומתחמים - ${label}`);
+                }
+            };
+
+            const handleScheduleFileUpload = async (file, forceMode = null) => {
                 if (!isAdmin || !file) return;
+                if (forceMode) {
+                    setCsvModalMode(forceMode);
+                } else if (!showCsvModal) {
+                    setCsvModalMode('edit');
+                    setCsvDateInput(activeShiftBoard.date || '');
+                }
                 setCsvError('');
                 setIsParsingFile(true);
                 setShowCsvModal(true);
@@ -2125,22 +2297,95 @@
                 setCsvPreviewGrid(prev => prev.filter((_, r) => r !== rIdx));
             };
 
+            const handleAddCsvRow = () => {
+                setCsvPreviewGrid(prev => {
+                    if (prev.length === 0) return prev;
+                    const colCount = prev[0].length;
+                    const newRow = new Array(colCount).fill('מסתובב');
+                    newRow[0] = 'עובד/ת חדש/ה';
+                    if (colCount > 1 && String(prev[0][1] || '').includes('תפקיד')) {
+                        newRow[1] = 'דיילים';
+                    }
+                    return [...prev, newRow];
+                });
+            };
+
             const handleApplyCsvToBoard = () => {
                 const parsedBoard = parseGridToShiftBoard(csvPreviewGrid, csvTitleInput);
                 if (!parsedBoard) {
                     setCsvError('לא ניתן לבנות לוח מהנתונים. ודא שיש שורת כותרת ושורות עובדים.');
                     return;
                 }
-                setShiftBoard(parsedBoard);
-                syncShiftBoardToCloud(parsedBoard);
+
+                const dayLabel = extractDayLabelFromTitle(csvTitleInput, csvDateInput);
+
+                if (csvModalMode === 'add') {
+                    const newDayId = `day-${Date.now()}`;
+                    const newDayObj = {
+                        ...parsedBoard,
+                        id: newDayId,
+                        date: csvDateInput || '',
+                        label: dayLabel
+                    };
+                    const updatedDays = [...(scheduleData.days || []), newDayObj].sort((a, b) => {
+                        if (a.date && b.date) return a.date.localeCompare(b.date);
+                        return 0;
+                    });
+                    const updatedSchedule = {
+                        revision: Date.now(),
+                        activeDayId: newDayId,
+                        days: updatedDays
+                    };
+                    setScheduleData(updatedSchedule);
+                    setSelectedScheduleDayId(newDayId);
+                    syncShiftBoardToCloud(updatedSchedule);
+                } else {
+                    const targetId = activeShiftBoard.id;
+                    const updatedDays = (scheduleData.days || []).map(day =>
+                        day.id === targetId
+                            ? {
+                                ...parsedBoard,
+                                id: targetId,
+                                date: csvDateInput || day.date || '',
+                                label: dayLabel
+                            }
+                            : day
+                    );
+                    const updatedSchedule = {
+                        revision: Date.now(),
+                        activeDayId: targetId,
+                        days: updatedDays
+                    };
+                    setScheduleData(updatedSchedule);
+                    syncShiftBoardToCloud(updatedSchedule);
+                }
+
                 setSelectedSlotIndex(getCurrentHalfHourIndex(parsedBoard.timeSlots));
                 setShowCsvModal(false);
             };
 
+            const handleDeleteScheduleDay = (dayIdToDelete) => {
+                const currentDays = scheduleData.days || [];
+                if (currentDays.length <= 1) return;
+                const remaining = currentDays.filter(d => d.id !== dayIdToDelete);
+                const nextActiveId = remaining[0].id;
+                const updatedSchedule = {
+                    revision: Date.now(),
+                    activeDayId: nextActiveId,
+                    days: remaining
+                };
+                setScheduleData(updatedSchedule);
+                if (selectedScheduleDayId === dayIdToDelete) {
+                    setSelectedScheduleDayId(nextActiveId);
+                }
+                setConfirmDeleteDayId(null);
+                syncShiftBoardToCloud(updatedSchedule);
+            };
+
             const handleExportShiftBoardCsv = () => {
-                const slots = shiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
+                const slots = activeShiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
                 const lines = [['שם', 'תפקיד', ...slots.map(formatSlotRange)].join(',')];
-                (shiftBoard.staff || []).forEach(person => {
+                (activeShiftBoard.staff || []).forEach(person => {
                     lines.push([
                         `"${person.name}"`,
                         `"${person.role}"`,
@@ -2151,14 +2396,15 @@
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `${shiftBoard.title || 'shift-board'}.csv`;
+                a.download = `${activeShiftBoard.title || 'shift-board'}.csv`;
                 a.click();
                 URL.revokeObjectURL(url);
             };
 
             const handleResetDefaultShiftBoard = () => {
-                setShiftBoard(DEFAULT_SHIFT_BOARD);
-                syncShiftBoardToCloud(DEFAULT_SHIFT_BOARD);
+                setScheduleData(DEFAULT_SCHEDULE_DATA);
+                setSelectedScheduleDayId(DEFAULT_DAY_ID);
+                syncShiftBoardToCloud(DEFAULT_SCHEDULE_DATA);
                 setSelectedSlotIndex(getCurrentHalfHourIndex(DEFAULT_SHIFT_BOARD.timeSlots));
                 setShowCsvModal(false);
             };
@@ -2177,14 +2423,14 @@
             }, [csvPreviewGrid, csvTitleInput]);
 
             // Computed Shift Board Data for Current & Next Half-Hour
-            const timeSlots = shiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
+            const timeSlots = activeShiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
             const safeSlotIdx = Math.min(Math.max(0, selectedSlotIndex), timeSlots.length - 1);
             const activeSlot = timeSlots[safeSlotIdx] || timeSlots[0];
             const nextSlot = safeSlotIdx + 1 < timeSlots.length ? timeSlots[safeSlotIdx + 1] : null;
 
             const groupedStationsForActiveSlot = useMemo(() => {
                 const map = new Map();
-                (shiftBoard.staff || []).forEach(person => {
+                (activeShiftBoard.staff || []).forEach(person => {
                     const rawCurr = person.assignments?.[activeSlot] || 'מסתובב';
                     const groupName = normalizeStationGroup(rawCurr);
                     const nextVal = nextSlot ? (person.assignments?.[nextSlot] || 'מסתובב') : null;
@@ -2196,7 +2442,7 @@
                     });
                 });
                 return Array.from(map.entries());
-            }, [shiftBoard, activeSlot, nextSlot]);
+            }, [activeShiftBoard, activeSlot, nextSlot]);
 
             return (
                 <div className="flex flex-col min-h-screen">
@@ -2721,6 +2967,90 @@
                                     isAdmin && isDraggingScheduleFile ? 'ring-4 ring-emerald-500/60' : ''
                                 }`}
                             >
+                                {/* Multi-Day Tabs & "+ Add Day to Schedule" Bar */}
+                                <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-xs font-extrabold text-slate-500 dark:text-slate-400 px-1">
+                                            ימים בלו״ז:
+                                        </span>
+                                        {(scheduleData.days || []).map((day) => {
+                                            const isSelectedDay = day.id === activeShiftBoard.id;
+                                            const isTodayDay = day.date && day.date === getTodayIsoString();
+                                            return (
+                                                <button
+                                                    key={day.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSelectedScheduleDayId(day.id);
+                                                        setConfirmDeleteDayId(null);
+                                                    }}
+                                                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition border inline-flex items-center gap-1.5 ${
+                                                        isSelectedDay
+                                                            ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                                                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                                                    }`}
+                                                >
+                                                    <span>📅</span>
+                                                    <span>{day.label || extractDayLabelFromTitle(day.title, day.date)}</span>
+                                                    {isTodayDay && (
+                                                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                                                            isSelectedDay
+                                                                ? 'bg-white/25 text-white'
+                                                                : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                                        }`}>
+                                                            היום
+                                                        </span>
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+
+                                    {isAdmin && (
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={openAddNewScheduleDayModal}
+                                                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold px-4 py-2 rounded-xl shadow-sm transition inline-flex items-center gap-1.5"
+                                            >
+                                                <span>+</span>
+                                                <span>הוסף יום ללו״ז</span>
+                                            </button>
+
+                                            {(scheduleData.days || []).length > 1 && (
+                                                confirmDeleteDayId === activeShiftBoard.id ? (
+                                                    <div className="inline-flex items-center gap-1.5 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 px-2.5 py-1.5 rounded-xl">
+                                                        <span className="text-[11px] font-bold text-rose-800 dark:text-rose-200">למחוק יום זה?</span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteScheduleDay(activeShiftBoard.id)}
+                                                            className="bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold px-2 py-0.5 rounded-lg"
+                                                        >
+                                                            כן
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setConfirmDeleteDayId(null)}
+                                                            className="text-slate-600 dark:text-slate-300 text-[11px] font-bold px-1.5"
+                                                        >
+                                                            ביטול
+                                                        </button>
+                                                    </div>
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setConfirmDeleteDayId(activeShiftBoard.id)}
+                                                        className="bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold px-3 py-2 rounded-xl transition"
+                                                        title="מחיקת יום זה מהלו״ז"
+                                                    >
+                                                        🗑️ מחק יום
+                                                    </button>
+                                                )
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+
                                 {/* Schedule Header & Time Navigator */}
                                 <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                                     <div>
@@ -2733,7 +3063,7 @@
                                             </span>
                                         </div>
                                         <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
-                                            {shiftBoard.title}
+                                            {activeShiftBoard.title}
                                         </h2>
                                     </div>
 
@@ -2794,17 +3124,17 @@
                                                         className="hidden"
                                                         onChange={(e) => {
                                                             const f = e.target.files?.[0];
-                                                            if (f) handleScheduleFileUpload(f);
+                                                            if (f) handleScheduleFileUpload(f, 'edit');
                                                             e.target.value = '';
                                                         }}
                                                     />
                                                 </label>
                                                 <button
                                                     type="button"
-                                                    onClick={() => openCsvEditorWithBoard(shiftBoard)}
+                                                    onClick={() => openCsvEditorWithBoard(activeShiftBoard)}
                                                     className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-2 rounded-xl transition"
                                                 >
-                                                    ✏️ עריכת טבלה
+                                                    ✏️ עריכת יום זה
                                                 </button>
                                             </div>
                                         )}
@@ -2892,7 +3222,7 @@
                                                 ) : (
                                                     <div className="space-y-4">
                                                         {['דיילים', 'הדרכה'].map(roleGroup => {
-                                                            const members = (shiftBoard.staff || []).filter(p => p.role === roleGroup);
+                                                            const members = (activeShiftBoard.staff || []).filter(p => p.role === roleGroup);
                                                             if (members.length === 0) return null;
                                                             return (
                                                                 <div key={roleGroup}>
@@ -3021,8 +3351,8 @@
                                                     </tr>
                                                 </thead>
                                                 <tbody>
-                                                    {(shiftBoard.staff || []).map((person, rIdx) => {
-                                                        const prevPerson = rIdx > 0 ? shiftBoard.staff[rIdx - 1] : null;
+                                                    {(activeShiftBoard.staff || []).map((person, rIdx) => {
+                                                        const prevPerson = rIdx > 0 ? activeShiftBoard.staff[rIdx - 1] : null;
                                                         const isRoleDivider = prevPerson && prevPerson.role !== person.role;
                                                         const rowBg = rIdx % 2 === 0
                                                             ? 'bg-white dark:bg-slate-900'
@@ -3429,7 +3759,7 @@
                             </button>
                             {isAdmin && (
                                 <div className="text-xs text-slate-500 dark:text-slate-400 font-medium flex items-center gap-2 bg-slate-100 dark:bg-slate-800 px-3.5 py-1 rounded-full border border-slate-200 dark:border-slate-700">
-                                    <span>גרסה 1.62</span>
+                                    <span>גרסה 1.63</span>
                                     <span>•</span>
                                     <span>עודכן לאחרונה: 06/12/2026</span>
                                 </div>
@@ -3487,17 +3817,21 @@
                         </div>
                     )}
 
-                    {/* Modal: Admin CSV / PDF / Image Import & Table Editor */}
+                    {/* Modal: Admin CSV / PDF / Image Import, Add Day & Table Editor */}
                     {isAdmin && showCsvModal && (
                         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
                             <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-5xl w-full max-h-[90vh] p-6 shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col gap-4">
                                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
                                     <div>
                                         <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                                            📤 ייבוא ועריכת לוח שיבוצים (CSV / PDF / תמונה)
+                                            {csvModalMode === 'add'
+                                                ? '📅 הוספת יום חדש ללוח השיבוצים'
+                                                : '📤 ייבוא ועריכת יום בלוח השיבוצים (CSV / PDF / תמונה)'}
                                         </h3>
                                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                                            ניתן לערוך כל תא בטבלה לפני השמירה, לייצא ל-CSV או לשחזר את לוח ברירת המחדל
+                                            {csvModalMode === 'add'
+                                                ? 'בחרו תאריך, העלו קובץ או ערכו את הטבלה המוכנה ולחצו על "שמור יום חדש בלו״ז"'
+                                                : 'ניתן לערוך כל תא בטבלה לפני השמירה, להוסיף עובדים, לייצא ל-CSV או לשחזר את לוח ברירת המחדל'}
                                         </p>
                                     </div>
                                     <button
@@ -3509,27 +3843,66 @@
                                     </button>
                                 </div>
 
+                                {/* Date & Title Row */}
                                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                    <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5">
+                                        <span className="text-xs font-bold text-slate-600 dark:text-slate-300">תאריך:</span>
+                                        <input
+                                            type="date"
+                                            value={csvDateInput}
+                                            onChange={(e) => handleScheduleDateChange(e.target.value)}
+                                            className="bg-transparent text-xs font-bold text-slate-900 dark:text-white focus:outline-none"
+                                        />
+                                    </div>
                                     <input
                                         type="text"
                                         value={csvTitleInput}
                                         onChange={(e) => setCsvTitleInput(e.target.value)}
-                                        placeholder="כותרת לוח השיבוצים..."
+                                        placeholder="כותרת היום בלוח השיבוצים..."
                                         className="flex-1 min-w-[200px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
                                     />
+                                </div>
+
+                                {/* Quick Actions Row */}
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
                                     <label className="cursor-pointer bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition">
-                                        <span>📂 בחר קובץ חדש</span>
+                                        <span>📂 ייבוא מקובץ (CSV / PDF / תמונה)</span>
                                         <input
                                             type="file"
                                             accept=".csv,.txt,.pdf,image/*"
                                             className="hidden"
                                             onChange={(e) => {
                                                 const f = e.target.files?.[0];
-                                                if (f) handleScheduleFileUpload(f);
+                                                if (f) handleScheduleFileUpload(f, csvModalMode);
                                                 e.target.value = '';
                                             }}
                                         />
                                     </label>
+                                    {csvModalMode === 'add' && (
+                                        <>
+                                            <button
+                                                type="button"
+                                                onClick={() => setCsvPreviewGrid(buildGridFromBoard(activeShiftBoard))}
+                                                className="bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 text-teal-800 dark:text-teal-300 border border-teal-300 dark:border-teal-800 text-xs font-bold px-3 py-2 rounded-xl transition"
+                                            >
+                                                📋 שכפל מ-{activeShiftBoard.label || 'היום הנוכחי'}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setCsvPreviewGrid(buildBlankScheduleGrid())}
+                                                className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-2 rounded-xl transition"
+                                            >
+                                                🆕 טבלה חדשה ריקה
+                                            </button>
+                                        </>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={handleAddCsvRow}
+                                        className="bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 text-xs font-bold px-3 py-2 rounded-xl transition"
+                                    >
+                                        + הוסף שורה
+                                    </button>
                                     <button
                                         type="button"
                                         onClick={handleExportShiftBoardCsv}
@@ -3537,13 +3910,15 @@
                                     >
                                         ⬇️ ייצוא CSV
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={handleResetDefaultShiftBoard}
-                                        className="bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 text-xs font-bold px-3 py-2 rounded-xl transition"
-                                    >
-                                        ↺ שחזור ברירת מחדל
-                                    </button>
+                                    {csvModalMode === 'edit' && (
+                                        <button
+                                            type="button"
+                                            onClick={handleResetDefaultShiftBoard}
+                                            className="bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 text-xs font-bold px-3 py-2 rounded-xl transition"
+                                        >
+                                            ↺ שחזור ברירת מחדל
+                                        </button>
+                                    )}
                                 </div>
 
                                 {isParsingFile && (
@@ -3574,14 +3949,16 @@
                                                     className={rIdx === 0 ? 'bg-slate-100 dark:bg-slate-800 font-bold' : 'border-t border-slate-100 dark:border-slate-800'}
                                                 >
                                                     <td className="px-2 py-1 text-center border-l border-slate-200 dark:border-slate-700 w-8">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleRemoveCsvRow(rIdx)}
-                                                            className="text-slate-400 hover:text-rose-600 font-bold"
-                                                            title="הסר שורה"
-                                                        >
-                                                            ✕
-                                                        </button>
+                                                        {rIdx > 0 && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleRemoveCsvRow(rIdx)}
+                                                                className="text-slate-400 hover:text-rose-600 font-bold"
+                                                                title="הסר שורה"
+                                                            >
+                                                                ✕
+                                                            </button>
+                                                        )}
                                                     </td>
                                                     {row.map((cell, cIdx) => (
                                                         <td key={cIdx} className="p-1 border-l border-slate-200/70 dark:border-slate-700/70 min-w-[95px]">
@@ -3612,7 +3989,9 @@
                                         onClick={handleApplyCsvToBoard}
                                         className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-5 py-2 rounded-xl shadow-sm transition"
                                     >
-                                        ✓ עדכן לוח שיבוץ וסנכרן לענן
+                                        {csvModalMode === 'add'
+                                            ? '✓ שמור יום חדש בלו״ז וסנכרן לענן'
+                                            : '✓ עדכן לוח שיבוץ וסנכרן לענן'}
                                     </button>
                                 </div>
                             </div>
@@ -3672,12 +4051,12 @@
                                         <div className="flex-1 min-h-0 my-3 flex flex-col lg:flex-row gap-4 sm:gap-6 items-stretch overflow-hidden">
                                             {currentSlide.slideType === 'schedule_stations' ? (
                                                 <TvScheduleStationsSlide
-                                                    shiftBoard={shiftBoard}
+                                                    shiftBoard={tvShiftBoard}
                                                     slideKey={`${currentSlide.id}-${currentTvIndex}`}
                                                 />
                                             ) : currentSlide.slideType === 'schedule_table' ? (
                                                 <TvScheduleTableSlide
-                                                    shiftBoard={shiftBoard}
+                                                    shiftBoard={tvShiftBoard}
                                                     slideKey={`${currentSlide.id}-${currentTvIndex}`}
                                                 />
                                             ) : (
