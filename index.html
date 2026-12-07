@@ -360,6 +360,19 @@
             return luminance > 0.55 ? '#0f172a' : '#ffffff';
         }
 
+        const DARK_GRAY_OFF_SHIFT_HEX = '#334155';
+
+        function isBlackCellColor(hexColor) {
+            if (!hexColor) return false;
+            const clean = String(hexColor).replace(/^#/, '').trim();
+            if (clean.length !== 6) return false;
+            const r = parseInt(clean.slice(0, 2), 16);
+            const g = parseInt(clean.slice(2, 4), 16);
+            const b = parseInt(clean.slice(4, 6), 16);
+            if (isNaN(r) || isNaN(g) || isNaN(b)) return false;
+            return r <= 35 && g <= 35 && b <= 35;
+        }
+
         // ==========================================
         // Shift & Station Board Data & Helpers
         // ==========================================
@@ -821,6 +834,7 @@
         function normalizeStationGroup(rawAssignment) {
             const clean = String(rawAssignment || '').trim();
             if (!clean || clean === '-') return 'לא משובץ';
+            if (clean === 'לא במשמרת') return 'לא במשמרת';
             if (clean.includes('מקטע')) return 'הדרכות קצרות';
             if (clean === 'מסתובב' || clean === 'מסתובבת' || clean.includes('מסתובב')) {
                 return 'מסתובבים ברחבי המוזיאון';
@@ -829,6 +843,24 @@
         }
 
         function getAssignmentBadgeStyle(assignment, customHex = null) {
+            const val = String(assignment || '').trim();
+            const isOffShift = val === 'לא במשמרת' || isBlackCellColor(customHex);
+
+            if (isOffShift) {
+                return {
+                    bg: 'bg-slate-700',
+                    text: 'text-white',
+                    border: 'border-slate-800',
+                    dot: DARK_GRAY_OFF_SHIFT_HEX,
+                    icon: '⛔',
+                    inlineStyle: {
+                        backgroundColor: DARK_GRAY_OFF_SHIFT_HEX,
+                        color: '#ffffff',
+                        borderColor: '#1e293b'
+                    }
+                };
+            }
+
             if (customHex) {
                 return {
                     bg: '',
@@ -844,7 +876,6 @@
                 };
             }
 
-            const val = String(assignment || '').trim();
             if (!val || val === '-' || val === 'לא משובץ') {
                 return {
                     bg: 'bg-slate-100 dark:bg-slate-800',
@@ -1121,17 +1152,29 @@
                 const assignmentColors = {};
                 if (slotColumns.length > 0) {
                     slotColumns.forEach(({ colIdx, slot }) => {
-                        assignments[slot] = String(row[colIdx] || '').trim() || 'מסתובב';
-                        if (colorRow[colIdx]) {
-                            assignmentColors[slot] = colorRow[colIdx];
+                        const rawHex = colorRow[colIdx] || null;
+                        if (isBlackCellColor(rawHex)) {
+                            assignments[slot] = 'לא במשמרת';
+                            assignmentColors[slot] = DARK_GRAY_OFF_SHIFT_HEX;
+                        } else {
+                            assignments[slot] = String(row[colIdx] || '').trim() || 'מסתובב';
+                            if (rawHex) {
+                                assignmentColors[slot] = rawHex;
+                            }
                         }
                     });
                 } else {
                     const startOffset = roleColIdx === 1 ? 2 : 1;
                     timeSlots.forEach((slot, idx) => {
-                        assignments[slot] = String(row[idx + startOffset] || '').trim() || 'מסתובב';
-                        if (colorRow[idx + startOffset]) {
-                            assignmentColors[slot] = colorRow[idx + startOffset];
+                        const rawHex = colorRow[idx + startOffset] || null;
+                        if (isBlackCellColor(rawHex)) {
+                            assignments[slot] = 'לא במשמרת';
+                            assignmentColors[slot] = DARK_GRAY_OFF_SHIFT_HEX;
+                        } else {
+                            assignments[slot] = String(row[idx + startOffset] || '').trim() || 'מסתובב';
+                            if (rawHex) {
+                                assignmentColors[slot] = rawHex;
+                            }
                         }
                     });
                 }
@@ -1645,7 +1688,8 @@
                     'כרומטוגרפיה', 'מיקרוסקופים', 'אולטראסאט', 'מופע הדגמות', 'מתגבר מופע', 'מתגברת מופע', 'אופס טעינו',
                     'הכל ארץ', 'הכול תנועה',
                     'מסתובבים ברחבי המוזיאון',
-                    'הפסקה'
+                    'הפסקה',
+                    'לא במשמרת'
                 ];
 
                 return Array.from(map.entries()).sort((a, b) => {
@@ -3141,62 +3185,19 @@
             };
 
             const handleUpdateCsvCellColor = (rIdx, cIdx, hexVal) => {
+                const isBlack = isBlackCellColor(hexVal);
+                const finalHex = isBlack ? DARK_GRAY_OFF_SHIFT_HEX : (hexVal || null);
                 setCsvPreviewColors(prev =>
                     prev.map((row, r) =>
-                        r === rIdx ? row.map((cell, c) => (c === cIdx ? (hexVal || null) : cell)) : row
+                        r === rIdx ? row.map((cell, c) => (c === cIdx ? finalHex : cell)) : row
                     )
                 );
-            };
-
-            const handleUpdateCsvCell = (rIdx, cIdx, val) => {
-                setCsvPreviewGrid(prev => {
-                    const nextGrid = prev.map((row, r) => (r === rIdx ? row.map((cell, c) => (c === cIdx ? val : cell)) : row));
-                    // If user edited a role cell to one of the 3 Achmash roles, promote that person to the top row and remove from internal table
-                    if (rIdx > 0) {
-                        const headerRow = nextGrid[0] || [];
-                        const isRoleCol = String(headerRow[cIdx] || '').includes('תפקיד');
-                        const achmashKey = isRoleCol ? detectAchmashCategory(val) : null;
-                        if (achmashKey) {
-                            const nameColIdx = cIdx === 0 ? 1 : 0;
-                            const personName = String(nextGrid[rIdx]?.[nameColIdx] || '').trim();
-                            if (personName) {
-                                setCsvShiftManagers(curr => {
-                                    const existing = String(curr[achmashKey] || '').split(',').map(s => s.trim()).filter(Boolean);
-                                    if (!existing.includes(personName)) existing.push(personName);
-                                    return { ...curr, [achmashKey]: existing.join(', ') };
-                                });
-                            }
-                            setCsvPreviewColors(cPrev => cPrev.filter((_, r) => r !== rIdx));
-                            return nextGrid.filter((_, r) => r !== rIdx);
-                        }
-                    }
-                    return nextGrid;
-                });
-            };
-
-            const handleUpdateCsvShiftManager = (roleKey, newVal) => {
-                setCsvShiftManagers(prev => ({ ...prev, [roleKey]: newVal }));
-                const assignedNames = new Set(
-                    String(newVal || '')
-                        .split(',')
-                        .map(s => s.trim())
-                        .filter(Boolean)
-                );
-                if (assignedNames.size > 0) {
-                    // Remove any person assigned to the top Shift Manager row from the internal rows of the hourly table
-                    const indicesToRemove = new Set();
-                    csvPreviewGrid.forEach((row, rIdx) => {
-                        if (rIdx === 0) return;
-                        const cell0 = String(row[0] || '').trim();
-                        const cell1 = String(row[1] || '').trim();
-                        if (assignedNames.has(cell0) || assignedNames.has(cell1)) {
-                            indicesToRemove.add(rIdx);
-                        }
-                    });
-                    if (indicesToRemove.size > 0) {
-                        setCsvPreviewGrid(prev => prev.filter((_, r) => !indicesToRemove.has(r)));
-                        setCsvPreviewColors(prev => prev.filter((_, r) => !indicesToRemove.has(r)));
-                    }
+                if (isBlack) {
+                    setCsvPreviewGrid(prev =>
+                        prev.map((row, r) =>
+                            r === rIdx ? row.map((cell, c) => (c === cIdx ? 'לא במשמרת' : cell)) : row
+                        )
+                    );
                 }
             };
 
