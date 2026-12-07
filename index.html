@@ -1532,7 +1532,11 @@
             return (
                 <div
                     key={`${notice.id}-${currentTvIndex}`}
-                    className="animate-tv-fade flex-1 min-w-0 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-stretch bg-white border border-slate-200 rounded-3xl p-5 sm:p-8 relative overflow-hidden shadow-lg"
+                    className={`animate-tv-fade flex-1 min-w-0 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-stretch bg-white rounded-3xl p-5 sm:p-8 relative overflow-hidden shadow-lg ${
+                        notice.pinned
+                            ? 'border-4 border-amber-400 ring-2 ring-amber-400/70'
+                            : 'border border-slate-200'
+                    }`}
                 >
                     <div className="absolute top-0 left-0 right-0 h-3" style={{ backgroundColor: cat.color }}></div>
 
@@ -1546,10 +1550,13 @@
                                 {cat.label}
                             </span>
                             {notice.pinned && (
-                                <span className="bg-amber-100 text-amber-800 border border-amber-300 px-4 py-1.5 rounded-xl text-base sm:text-lg font-bold">
-                                    📌 נעוץ
+                                <span className="px-4 py-1.5 rounded-xl text-base sm:text-lg font-extrabold bg-white text-slate-800 border-2 border-amber-400 shadow-xs">
+                                    📌 הודעה נעוצה
                                 </span>
                             )}
+                            <span className="text-base sm:text-lg text-slate-500 font-semibold mr-auto">
+                                {getRelativeDateText(notice.createdAt)}
+                            </span>
                         </div>
 
                         <h2
@@ -1568,43 +1575,38 @@
                                     lineHeight: 1.45,
                                     padding: `${fitMetrics.boxPadding}px`
                                 }}
-                                className={`bg-slate-50 rounded-2xl border border-slate-200 min-h-0 ${fitMetrics.needsScroll ? 'overflow-y-auto' : 'shrink-0 overflow-hidden'}`}
+                                className={`bg-white border border-slate-200/90 rounded-2xl text-slate-800 ${
+                                    fitMetrics.needsScroll ? 'overflow-y-auto min-h-0 flex-1' : 'shrink-0'
+                                }`}
                             >
-                                <RichTextDisplay
-                                    text={notice.content}
-                                    className="text-slate-800 font-medium"
-                                />
+                                <RichTextDisplay text={notice.content} />
                             </div>
                         )}
-
-                        <div className="text-slate-500 text-base sm:text-lg font-medium shrink-0">
-                            פורסם: <span dir="ltr">{formatShortageDateDisplay(notice.createdAt)}</span> ({getRelativeDateText(notice.createdAt)})
-                        </div>
                     </div>
 
                     {notice.imageUrl && (
-                        <div className="lg:col-span-5 h-full min-h-0 flex items-center justify-center">
-                            <div className="w-full h-full max-h-full rounded-2xl overflow-hidden border border-slate-200 shadow-md bg-slate-50 flex items-center justify-center p-2">
-                                <img
-                                    src={notice.imageUrl}
-                                    alt=""
-                                    onLoad={() => setResizeTick(t => t + 1)}
-                                    className="w-full h-full object-contain rounded-xl"
-                                />
-                            </div>
+                        <div className="lg:col-span-5 flex items-center justify-center h-full min-h-0 overflow-hidden">
+                            <img
+                                src={notice.imageUrl}
+                                alt={notice.title}
+                                className="max-h-full max-w-full w-auto h-auto object-contain rounded-2xl border border-slate-200 shadow-sm"
+                            />
                         </div>
                     )}
                 </div>
             );
         }
 
-        // Fixed TV Slide 1: Guides & Stewards by Station & Location (Auto-fits screen height without scrolling)
+        // Fixed TV Slide 1: Guides & Stewards by Station & Location (Auto-fits full TV screen height & width)
         function TvScheduleStationsSlide({ shiftBoard, slideKey }) {
             const containerRef = useRef(null);
             const gridRef = useRef(null);
             const [layoutCfg, setLayoutCfg] = useState({
                 cols: 3,
-                compact: false
+                fontSize: 18,
+                headerSize: 22,
+                pad: 14,
+                gap: 12
             });
             const [resizeTick, setResizeTick] = useState(0);
 
@@ -1658,20 +1660,65 @@
 
             useLayoutEffect(() => {
                 const container = containerRef.current;
-                if (!container) return;
-                const h = container.clientHeight;
-                const w = container.clientWidth;
+                const grid = gridRef.current;
+                if (!container || !grid || stationGroups.length === 0) return;
+
+                const w = grid.clientWidth || container.clientWidth;
+                const h = grid.clientHeight || (container.clientHeight - 80);
                 const count = stationGroups.length;
 
+                // Choose optimal column count based on screen width & card count
                 let cols = 3;
-                if (w >= 1200 && count >= 9) cols = 4;
-                if (w >= 1450 && count >= 11) cols = 5;
-                if (w < 800) cols = 2;
+                if (w < 750) cols = 2;
+                else if (count <= 4) cols = 2;
+                else if (count <= 6) cols = 3;
+                else if (w >= 1150 && count >= 7) cols = 4;
+                if (w >= 1500 && count >= 13) cols = 5;
 
-                const rowsNeeded = Math.ceil(count / cols);
-                const compact = h < 650 || rowsNeeded >= 4;
-                setLayoutCfg({ cols, compact });
-            }, [stationGroups.length, resizeTick, slideKey]);
+                // Estimate heaviest column height so cards hug their content without vertical overflow
+                const colWeights = new Array(cols).fill(0);
+                stationGroups.forEach(([, members]) => {
+                    let minIdx = 0;
+                    for (let i = 1; i < cols; i++) {
+                        if (colWeights[i] < colWeights[minIdx]) minIdx = i;
+                    }
+                    // Header + card chrome (~2.2 units) + 1 unit per member
+                    colWeights[minIdx] += 2.2 + members.length;
+                });
+                const maxColUnits = Math.max(1, ...colWeights);
+                const unitPx = h / maxColUnits;
+
+                const bestFont = Math.max(14, Math.min(26, Math.floor(unitPx * 0.48)));
+                const bestHeader = Math.max(16, Math.min(30, Math.round(bestFont * 1.12)));
+                const bestPad = Math.max(8, Math.min(18, Math.round(bestFont * 0.65)));
+                const bestGap = Math.max(8, Math.min(16, Math.round(bestFont * 0.55)));
+
+                setLayoutCfg({
+                    cols,
+                    fontSize: bestFont,
+                    headerSize: bestHeader,
+                    pad: bestPad,
+                    gap: bestGap
+                });
+            }, [stationGroups, resizeTick, slideKey]);
+
+            // Distribute station cards into balanced columns so each card sizes tightly to its assigned staff count
+            const balancedColumns = useMemo(() => {
+                const cols = Math.max(1, layoutCfg.cols);
+                const columns = Array.from({ length: cols }, () => []);
+                const weights = new Array(cols).fill(0);
+
+                stationGroups.forEach((entry) => {
+                    let minIdx = 0;
+                    for (let i = 1; i < cols; i++) {
+                        if (weights[i] < weights[minIdx]) minIdx = i;
+                    }
+                    columns[minIdx].push(entry);
+                    weights[minIdx] += 2.2 + entry[1].length;
+                });
+
+                return columns;
+            }, [stationGroups, layoutCfg.cols]);
 
             return (
                 <div
@@ -1683,95 +1730,128 @@
 
                     {!isShiftNow ? (
                         <div className="flex-1 flex items-center justify-center">
-                            <p className="text-3xl sm:text-4xl font-extrabold text-slate-600">
+                            <p className="text-4xl sm:text-5xl font-extrabold text-slate-600">
                                 אין משמרת פעילה כרגע
                             </p>
                         </div>
                     ) : (
                         <>
                             {/* Header */}
-                            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-200">
-                                <div className="flex items-center gap-2.5">
-                                    <span className="bg-teal-100 text-teal-800 px-3.5 py-1 rounded-xl text-sm sm:text-base font-extrabold border border-teal-200">
+                            <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-3 mb-3 border-b border-slate-200">
+                                <div className="flex items-center gap-3">
+                                    <span className="bg-teal-100 text-teal-800 px-4 py-1.5 rounded-xl text-base sm:text-xl font-extrabold border border-teal-200">
                                         📍 מדריכים ודיילים לפי עמדות ומיקומים
                                     </span>
-                                    <span className="text-sm sm:text-base font-bold text-slate-600">
+                                    <span className="text-base sm:text-lg font-bold text-slate-600">
                                         {shiftBoard.title}
                                     </span>
                                 </div>
-                                <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
-                                    <span className="bg-emerald-600 text-white px-3 py-1 rounded-xl font-mono" dir="ltr">
+                                <div className="flex items-center gap-2.5 text-sm sm:text-lg font-bold">
+                                    <span className="bg-emerald-600 text-white px-4 py-1.5 rounded-xl font-mono shadow-xs" dir="ltr">
                                         כעת: {formatSlotRange(currentSlot)}
                                     </span>
                                     {nextSlot && (
-                                        <span className="bg-slate-100 text-slate-700 border border-slate-300 px-3 py-1 rounded-xl font-mono" dir="ltr">
+                                        <span className="bg-slate-100 text-slate-700 border border-slate-300 px-4 py-1.5 rounded-xl font-mono" dir="ltr">
                                             הבא: {formatSlotRange(nextSlot)}
                                         </span>
                                     )}
                                 </div>
                             </div>
 
-                            {/* Auto-fitted Stations Grid */}
+                            {/* Content-Sized Masonry Columns Grid */}
                             <div
                                 ref={gridRef}
                                 style={{
-                                    gridTemplateColumns: `repeat(${layoutCfg.cols}, minmax(0, 1fr))`
+                                    gridTemplateColumns: `repeat(${layoutCfg.cols}, minmax(0, 1fr))`,
+                                    gap: `${layoutCfg.gap}px`
                                 }}
-                                className="flex-1 min-h-0 grid gap-2.5 overflow-hidden"
+                                className="flex-1 min-h-0 grid items-start overflow-y-auto"
                             >
-                                {stationGroups.map(([stationName, members]) => {
-                                    const style = getAssignmentBadgeStyle(stationName);
-                                    return (
-                                        <div
-                                            key={stationName}
-                                            className={`rounded-2xl border ${style.border} bg-slate-50/90 ${layoutCfg.compact ? 'p-2' : 'p-3'} flex flex-col min-h-0 overflow-hidden shadow-2xs`}
-                                        >
-                                            <div className="flex items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-slate-200/80 shrink-0">
-                                                <div className="flex items-center gap-1.5 min-w-0">
-                                                    <span className={layoutCfg.compact ? 'text-sm' : 'text-base'}>{style.icon}</span>
-                                                    <h3 className={`font-extrabold text-slate-900 truncate ${layoutCfg.compact ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'}`}>
-                                                        {stationName}
-                                                    </h3>
-                                                </div>
-                                                <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${style.bg} ${style.text} shrink-0`}>
-                                                    {members.length}
-                                                </span>
-                                            </div>
-
-                                            <div className="flex-1 min-h-0 flex flex-col gap-1 overflow-hidden">
-                                                {members.map(person => {
-                                                    const showSubDetail = stationName === 'הדרכות קצרות' && person.rawCurr !== 'הדרכות קצרות';
-                                                    return (
-                                                        <div
-                                                            key={person.id}
-                                                            style={person.currHex ? { backgroundColor: person.currHex, color: getContrastTextColor(person.currHex) } : undefined}
-                                                            className={`${person.currHex ? '' : 'bg-white text-slate-800'} rounded-xl border border-slate-200/80 ${layoutCfg.compact ? 'px-2 py-1' : 'px-2.5 py-1.5'} flex items-center justify-between gap-1.5 shrink-0`}
-                                                        >
-                                                            <div className="flex items-center gap-1.5 min-w-0">
-                                                                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${person.role === 'הדרכה' ? 'bg-indigo-100 text-indigo-800' : 'bg-amber-100 text-amber-800'} shrink-0`}>
-                                                                    {person.role === 'הדרכה' ? 'מדריך' : 'דייל'}
-                                                                </span>
-                                                                <span className={`font-extrabold truncate ${layoutCfg.compact ? 'text-xs' : 'text-xs sm:text-sm'}`}>
-                                                                    {person.name}
-                                                                </span>
-                                                                {showSubDetail && (
-                                                                    <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded truncate">
-                                                                        {person.rawCurr.replace(/^מקטע\s*/, '')}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                            {person.nextVal && (
-                                                                <span className={`text-[10px] font-bold shrink-0 truncate max-w-[95px] ${person.currHex ? 'opacity-85' : 'text-slate-500'}`} title={`הבא: ${person.nextVal}`}>
-                                                                    ← {person.nextVal}
-                                                                </span>
-                                                            )}
+                                {balancedColumns.map((colCards, colIdx) => (
+                                    <div
+                                        key={colIdx}
+                                        style={{ gap: `${layoutCfg.gap}px` }}
+                                        className="flex flex-col min-w-0"
+                                    >
+                                        {colCards.map(([stationName, members]) => {
+                                            const style = getAssignmentBadgeStyle(stationName);
+                                            const badgeFont = Math.max(11, Math.round(layoutCfg.fontSize * 0.72));
+                                            return (
+                                                <div
+                                                    key={stationName}
+                                                    style={{ padding: `${layoutCfg.pad}px` }}
+                                                    className={`rounded-2xl border-2 ${style.border} bg-slate-50/95 flex flex-col shadow-xs`}
+                                                >
+                                                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-slate-200/90">
+                                                        <div className="flex items-center gap-2 min-w-0">
+                                                            <span style={{ fontSize: `${layoutCfg.headerSize}px` }}>{style.icon}</span>
+                                                            <h3
+                                                                style={{ fontSize: `${layoutCfg.headerSize}px`, lineHeight: 1.15 }}
+                                                                className="font-extrabold text-slate-900 truncate"
+                                                            >
+                                                                {stationName}
+                                                            </h3>
                                                         </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    );
-                                })}
+                                                        <span
+                                                            style={{ fontSize: `${badgeFont}px` }}
+                                                            className={`px-2.5 py-0.5 rounded-full font-extrabold ${style.bg} ${style.text} shrink-0`}
+                                                        >
+                                                            {members.length}
+                                                        </span>
+                                                    </div>
+
+                                                    <div className="flex flex-col gap-1.5">
+                                                        {members.map(person => {
+                                                            const showSubDetail = stationName === 'הדרכות קצרות' && person.rawCurr !== 'הדרכות קצרות';
+                                                            return (
+                                                                <div
+                                                                    key={person.id}
+                                                                    style={{
+                                                                        ...(person.currHex ? { backgroundColor: person.currHex, color: getContrastTextColor(person.currHex) } : {}),
+                                                                        padding: `${Math.max(4, Math.round(layoutCfg.pad * 0.42))}px ${Math.max(8, Math.round(layoutCfg.pad * 0.65))}px`
+                                                                    }}
+                                                                    className={`${person.currHex ? '' : 'bg-white text-slate-800'} rounded-xl border border-slate-200/90 flex items-center justify-between gap-2`}
+                                                                >
+                                                                    <div className="flex items-center gap-2 min-w-0">
+                                                                        <span
+                                                                            style={{ fontSize: `${badgeFont}px` }}
+                                                                            className={`font-bold px-2 py-0.5 rounded-md ${person.role === 'הדרכה' ? 'bg-indigo-100 text-indigo-800' : 'bg-amber-100 text-amber-800'} shrink-0`}
+                                                                        >
+                                                                            {person.role === 'הדרכה' ? 'מדריך' : 'דייל'}
+                                                                        </span>
+                                                                        <span
+                                                                            style={{ fontSize: `${layoutCfg.fontSize}px`, lineHeight: 1.2 }}
+                                                                            className="font-extrabold truncate"
+                                                                        >
+                                                                            {person.name}
+                                                                        </span>
+                                                                        {showSubDetail && (
+                                                                            <span
+                                                                                style={{ fontSize: `${badgeFont}px` }}
+                                                                                className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md truncate"
+                                                                            >
+                                                                                {person.rawCurr.replace(/^מקטע\s*/, '')}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    {person.nextVal && (
+                                                                        <span
+                                                                            style={{ fontSize: `${badgeFont}px` }}
+                                                                            className={`font-bold shrink-0 truncate max-w-[130px] ${person.currHex ? 'opacity-90' : 'text-slate-500'}`}
+                                                                            title={`הבא: ${person.nextVal}`}
+                                                                        >
+                                                                            ← {person.nextVal}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                ))}
                             </div>
                         </>
                     )}
@@ -3303,9 +3383,17 @@
             const isScheduleSection = viewMode === 'schedule';
 
             return (
-                <div className="flex flex-col min-h-screen">
+                <div className={`flex flex-col min-h-screen transition-colors duration-200 ${
+                    isAdmin
+                        ? 'bg-slate-200/90 dark:bg-slate-900'
+                        : 'bg-slate-50 dark:bg-slate-950'
+                }`}>
                     {/* Top Navbar */}
-                    <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 shadow-sm no-print transition-colors">
+                    <header className={`border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 shadow-sm no-print transition-colors ${
+                        isAdmin
+                            ? 'bg-slate-100 dark:bg-slate-900'
+                            : 'bg-white dark:bg-slate-900'
+                    }`}>
                         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
                             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                                 <div className="min-w-0">
@@ -4531,20 +4619,18 @@
                                             return (
                                                 <article
                                                     key={notice.id}
-                                                    style={{
-                                                        backgroundColor: cat.bg + '80',
-                                                        borderColor: isPinned ? '#fbbf24' : cat.color + '40'
-                                                    }}
-                                                    className={`break-inside-avoid dark:!bg-slate-900 rounded-2xl shadow-sm border transition hover:shadow-md flex flex-col overflow-hidden relative ${
-                                                        isPinned ? 'ring-2 ring-amber-400 dark:ring-amber-500/80' : ''
+                                                    className={`break-inside-avoid bg-white dark:bg-slate-900 rounded-2xl shadow-sm border transition hover:shadow-md flex flex-col overflow-hidden relative ${
+                                                        isPinned
+                                                            ? 'border-amber-400 dark:border-amber-500 ring-2 ring-amber-400/90 dark:ring-amber-500/80'
+                                                            : 'border-slate-200 dark:border-slate-800'
                                                     }`}
                                                 >
                                                     <div className="h-2 w-full" style={{ backgroundColor: cat.color }}></div>
 
                                                     {isPinned && (
-                                                        <div className="bg-amber-100/90 dark:bg-amber-950/80 text-amber-900 dark:text-amber-300 text-[11px] font-bold px-4 py-1 flex items-center justify-between border-b border-amber-200/80 dark:border-amber-800/80">
+                                                        <div className="bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-[11px] font-bold px-4 py-1 flex items-center justify-between border-b border-slate-100 dark:border-slate-800">
                                                             <span>📌 הודעה נעוצה</span>
-                                                            {notice.expiresAt && <span>עד {formatShortageDateDisplay(notice.expiresAt)}</span>}
+                                                            {isAdmin && notice.expiresAt && <span>עד {formatShortageDateDisplay(notice.expiresAt)}</span>}
                                                         </div>
                                                     )}
 
@@ -4573,7 +4659,7 @@
                                                         </h3>
 
                                                         {notice.content && notice.content.trim() && (
-                                                            <div className="bg-white/60 dark:bg-slate-800/70 p-3 rounded-xl border border-white/80 dark:border-slate-700/70 flex-1">
+                                                            <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/70 dark:border-slate-700/70 flex-1">
                                                                 <RichTextDisplay
                                                                     text={notice.content}
                                                                     query={searchQuery}
@@ -4583,7 +4669,7 @@
                                                         )}
 
                                                         {notice.imageUrl && (
-                                                            <div className="mt-4 rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-white/80 dark:bg-slate-800">
+                                                            <div className="mt-4 rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800">
                                                                 <img
                                                                     src={notice.imageUrl}
                                                                     alt={notice.title}
@@ -4642,7 +4728,7 @@
                                         {archivedNotices.map(notice => {
                                             const cat = CATEGORIES[notice.category] || CATEGORIES['מנהלה'];
                                             return (
-                                                <div key={notice.id} className="bg-white/75 dark:bg-slate-900/80 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 flex flex-col justify-between">
+                                                <div key={notice.id} className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 flex flex-col justify-between">
                                                     <div>
                                                         <div className="flex justify-between items-center mb-2">
                                                             <div className="flex items-center gap-1.5">
@@ -5492,60 +5578,52 @@
                                     </div>
 
                                     {formData.category === 'מתחמי הגן' && (
-                                        <div className="bg-emerald-50/70 dark:bg-emerald-950/30 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800/70">
-                                            <label className="block text-xs font-bold text-emerald-900 dark:text-emerald-200 mb-2">תת-קטגוריה במתחמי הגן:</label>
-                                            <div className="flex items-center gap-2">
-                                                {GARDEN_SUBCATEGORIES.map(sub => {
-                                                    const isSelected = formData.subCategory === sub;
-                                                    return (
-                                                        <button
-                                                            key={sub}
-                                                            type="button"
-                                                            onClick={() => setFormData({ ...formData, subCategory: isSelected ? '' : sub })}
-                                                            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition ${
-                                                                isSelected
-                                                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                                                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-emerald-50'
-                                                            }`}
-                                                        >
-                                                            {isSelected && <span className="ml-1">✓</span>}
-                                                            {sub}
-                                                        </button>
-                                                    );
-                                                })}
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">תת-קטגוריה במתחמי הגן</label>
+                                            <div className="flex gap-2">
+                                                {GARDEN_SUBCATEGORIES.map(sub => (
+                                                    <button
+                                                        key={sub}
+                                                        type="button"
+                                                        onClick={() => setFormData({ ...formData, subCategory: formData.subCategory === sub ? '' : sub })}
+                                                        className={`flex-1 py-2 rounded-xl text-xs font-bold border transition ${
+                                                            formData.subCategory === sub
+                                                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                                                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                                                        }`}
+                                                    >
+                                                        {sub}
+                                                    </button>
+                                                ))}
                                             </div>
                                         </div>
                                     )}
 
                                     <div>
                                         <div className="flex items-center justify-between mb-1">
-                                            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">תוכן המודעה (אופציונלי)</label>
+                                            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">תוכן המודעה</label>
                                             <div className="flex items-center gap-1.5">
                                                 <button
                                                     type="button"
                                                     onClick={applyBoldFormat}
-                                                    className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 px-2.5 py-1 rounded-lg text-xs font-extrabold transition"
-                                                    title="הדגש טקסט נבחר"
+                                                    className="px-2 py-0.5 text-xs font-extrabold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200"
+                                                    title="הדגשת טקסט"
                                                 >
-                                                    B הדגשה
+                                                    B
                                                 </button>
                                                 <button
                                                     type="button"
                                                     onClick={applyBulletListFormat}
-                                                    className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 px-2.5 py-1 rounded-lg text-xs font-bold transition"
-                                                    title="הוסף רשימת תבליטים"
+                                                    className="px-2 py-0.5 text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200"
+                                                    title="רשימת תבליטים"
                                                 >
                                                     • רשימה
                                                 </button>
                                                 <button
                                                     type="button"
                                                     onClick={handleOpenLinkBuilder}
-                                                    className={`border px-2.5 py-1 rounded-lg text-xs font-bold transition ${
-                                                        showLinkBuilder
-                                                            ? 'bg-teal-600 text-white border-teal-600'
-                                                            : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700'
-                                                    }`}
-                                                    title="הוסף קישור לחיץ"
+                                                    className="px-2 py-0.5 text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200"
+                                                    title="הוסף קישור"
                                                 >
                                                     🔗 קישור
                                                 </button>
@@ -5553,51 +5631,38 @@
                                         </div>
 
                                         {showLinkBuilder && (
-                                            <div className="mb-2 p-3 rounded-xl bg-teal-50/90 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 space-y-2">
+                                            <div className="mb-2 p-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl space-y-2">
                                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                                    <div>
-                                                        <label className="block text-[11px] font-bold text-teal-900 dark:text-teal-200 mb-0.5">טקסט לתצוגה:</label>
-                                                        <input
-                                                            type="text"
-                                                            placeholder="לדוגמה: לחצו לטופס"
-                                                            value={linkTextInput}
-                                                            onChange={(e) => setLinkTextInput(e.target.value)}
-                                                            className="w-full bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
-                                                        />
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-[11px] font-bold text-teal-900 dark:text-teal-200 mb-0.5">כתובת הקישור (URL):</label>
-                                                        <input
-                                                            type="url"
-                                                            dir="ltr"
-                                                            placeholder="https://example.com"
-                                                            value={linkUrlInput}
-                                                            onChange={(e) => setLinkUrlInput(e.target.value)}
-                                                            onKeyDown={(e) => {
-                                                                if (e.key === 'Enter') {
-                                                                    e.preventDefault();
-                                                                    handleInsertLink();
-                                                                }
-                                                            }}
-                                                            className="w-full bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
-                                                        />
-                                                    </div>
+                                                    <input
+                                                        type="text"
+                                                        placeholder="טקסט להצגה..."
+                                                        value={linkTextInput}
+                                                        onChange={(e) => setLinkTextInput(e.target.value)}
+                                                        className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-900 dark:text-white"
+                                                    />
+                                                    <input
+                                                        type="url"
+                                                        dir="ltr"
+                                                        placeholder="https://..."
+                                                        value={linkUrlInput}
+                                                        onChange={(e) => setLinkUrlInput(e.target.value)}
+                                                        className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-900 dark:text-white"
+                                                    />
                                                 </div>
-                                                <div className="flex justify-end gap-2">
+                                                <div className="flex justify-end gap-1.5">
                                                     <button
                                                         type="button"
                                                         onClick={() => setShowLinkBuilder(false)}
-                                                        className="text-xs text-slate-600 dark:text-slate-300 hover:underline px-2 py-1"
+                                                        className="text-xs px-2.5 py-1 text-slate-500 hover:text-slate-700"
                                                     >
                                                         ביטול
                                                     </button>
                                                     <button
                                                         type="button"
                                                         onClick={handleInsertLink}
-                                                        disabled={!linkUrlInput.trim()}
-                                                        className="bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-bold px-3 py-1 rounded-lg transition"
+                                                        className="text-xs font-bold px-3 py-1 bg-teal-600 text-white rounded-lg hover:bg-teal-700"
                                                     >
-                                                        הכנס קישור
+                                                        הוסף קישור
                                                     </button>
                                                 </div>
                                             </div>
@@ -5606,54 +5671,68 @@
                                         <textarea
                                             ref={contentTextareaRef}
                                             rows="4"
-                                            placeholder="פרטי המודעה המלאים (ניתן להשאיר ריק אם הכותרת מספיקה)..."
+                                            placeholder="כתוב כאן את פרטי ההודעה..."
                                             value={formData.content}
                                             onChange={(e) => setFormData({ ...formData, content: e.target.value })}
-                                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-4 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
                                         ></textarea>
                                     </div>
 
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-800/80 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700">
-                                        <div>
-                                            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">תאריך פרסום</label>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">תמונה (אופציונלי)</label>
+                                        <div className="flex items-center gap-2">
                                             <input
-                                                type="date"
-                                                value={formData.createdAt}
-                                                onChange={(e) => setFormData({ ...formData, createdAt: e.target.value })}
-                                                className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+                                                type="url"
+                                                dir="ltr"
+                                                placeholder="קישור לתמונה או העלאה מהמחשב..."
+                                                value={formData.imageUrl}
+                                                onChange={(e) => setFormData({ ...formData, imageUrl: e.target.value })}
+                                                className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                                             />
+                                            <label className="cursor-pointer bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 transition">
+                                                📷 קובץ
+                                                <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                                            </label>
                                         </div>
-                                        <div className="flex flex-col justify-center gap-2">
-                                            <div className="flex items-center gap-2">
-                                                <input
-                                                    type="checkbox"
-                                                    id="pinnedCheck"
-                                                    checked={formData.pinned}
-                                                    onChange={(e) => setFormData({ ...formData, pinned: e.target.checked })}
-                                                    className="w-4 h-4 text-teal-600 rounded focus:ring-teal-500"
-                                                />
-                                                <label htmlFor="pinnedCheck" className="text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
-                                                    📌 נעיצה בראש הלוח
-                                                </label>
+                                        {formData.imageUrl && (
+                                            <div className="mt-2 relative inline-block">
+                                                <img src={formData.imageUrl} alt="תצוגה מקדימה" className="h-20 rounded-xl border border-slate-200 dark:border-slate-700 object-cover" />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setFormData({ ...formData, imageUrl: '' })}
+                                                    className="absolute -top-2 -left-2 bg-rose-600 text-white rounded-full w-5 h-5 text-xs font-bold flex items-center justify-center shadow"
+                                                >
+                                                    ✕
+                                                </button>
                                             </div>
-                                            <div className="flex items-center gap-2">
-                                                <input
-                                                    type="checkbox"
-                                                    id="showOnTvCheck"
-                                                    checked={formData.showOnTv !== false}
-                                                    onChange={(e) => setFormData({ ...formData, showOnTv: e.target.checked })}
-                                                    className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500"
-                                                />
-                                                <label htmlFor="showOnTvCheck" className="text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
-                                                    📺 הצג במצב TV
-                                                </label>
-                                            </div>
-                                        </div>
+                                        )}
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                        <label className="flex items-center gap-2 cursor-pointer bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+                                            <input
+                                                type="checkbox"
+                                                checked={formData.pinned}
+                                                onChange={(e) => setFormData({ ...formData, pinned: e.target.checked })}
+                                                className="rounded text-amber-500 focus:ring-amber-500"
+                                            />
+                                            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">📌 נעיצת מודעה בראש הלוח</span>
+                                        </label>
+
+                                        <label className="flex items-center gap-2 cursor-pointer bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+                                            <input
+                                                type="checkbox"
+                                                checked={formData.showOnTv}
+                                                onChange={(e) => setFormData({ ...formData, showOnTv: e.target.checked })}
+                                                className="rounded text-teal-600 focus:ring-teal-500"
+                                            />
+                                            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">📺 הצג במצב טלוויזיה</span>
+                                        </label>
                                     </div>
 
                                     {formData.pinned && (
                                         <div>
-                                            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">תאריך תפוגת נעיצה (אופציונלי)</label>
+                                            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">תאריך סיום נעיצה (אופציונלי)</label>
                                             <input
                                                 type="date"
                                                 value={formData.expiresAt}
@@ -5663,46 +5742,17 @@
                                         </div>
                                     )}
 
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">הוספת תמונה (קישור או העלאת קובץ)</label>
-                                        <div className="flex gap-2">
-                                            <input
-                                                type="url"
-                                                placeholder="הדבק קישור לתמונה (https://...)"
-                                                value={formData.imageUrl}
-                                                onChange={(e) => setFormData({ ...formData, imageUrl: e.target.value })}
-                                                className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
-                                            />
-                                            <label className="bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer transition whitespace-nowrap flex items-center">
-                                                <span>📁 העלה</span>
-                                                <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
-                                            </label>
-                                        </div>
-                                        {formData.imageUrl && (
-                                            <div className="mt-2 relative inline-block">
-                                                <img src={formData.imageUrl} alt="תצוגה מקדימה" className="h-20 rounded-lg border border-slate-200 dark:border-slate-700" />
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setFormData({ ...formData, imageUrl: '' })}
-                                                    className="absolute -top-2 -right-2 bg-rose-600 text-white w-5 h-5 rounded-full text-xs font-bold flex items-center justify-center shadow"
-                                                >
-                                                    ✕
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="flex justify-end gap-2 pt-4 border-t border-slate-100 dark:border-slate-800">
+                                    <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                                         <button
                                             type="button"
                                             onClick={() => setShowFormModal(false)}
-                                            className="px-5 py-2.5 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition"
+                                            className="px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition"
                                         >
                                             ביטול
                                         </button>
                                         <button
                                             type="submit"
-                                            className="bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold px-6 py-2.5 rounded-xl transition shadow-md"
+                                            className="bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-bold px-5 py-2 rounded-xl shadow-md transition"
                                         >
                                             {editingNotice ? 'שמור שינויים' : 'פרסם מודעה'}
                                         </button>
