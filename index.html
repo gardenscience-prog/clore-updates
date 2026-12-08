@@ -1009,6 +1009,68 @@
             return nowMinutes >= shiftStart && nowMinutes < shiftEnd;
         }
 
+        function getShiftTimeBounds(board) {
+            if (!board || !Array.isArray(board.timeSlots) || board.timeSlots.length === 0) {
+                return null;
+            }
+            const staff = Array.isArray(board.staff) ? board.staff : [];
+            const activeSlotMinutes = [];
+            const allSlotMinutes = [];
+
+            board.timeSlots.forEach(slot => {
+                const [h, m] = String(slot || '').split(':').map(Number);
+                if (isNaN(h) || isNaN(m)) return;
+                const startMin = h * 60 + m;
+                allSlotMinutes.push(startMin);
+
+                const hasWorkingStaff = staff.length === 0 || staff.some(person => {
+                    const val = String(person?.assignments?.[slot] || '').trim();
+                    return val !== 'לא במשמרת';
+                });
+                if (hasWorkingStaff) {
+                    activeSlotMinutes.push(startMin);
+                }
+            });
+
+            const targetMinutes = activeSlotMinutes.length > 0 ? activeSlotMinutes : allSlotMinutes;
+            if (targetMinutes.length === 0) return null;
+
+            const shiftStart = Math.min(...targetMinutes);
+            const shiftEnd = Math.max(...targetMinutes) + 30;
+            return { shiftStart, shiftEnd };
+        }
+
+        function getTvShiftStatus(scheduleData, fallbackBoard, nowDate = new Date()) {
+            const days = Array.isArray(scheduleData?.days) ? scheduleData.days : [];
+            const y = nowDate.getFullYear();
+            const m = String(nowDate.getMonth() + 1).padStart(2, '0');
+            const d = String(nowDate.getDate()).padStart(2, '0');
+            const todayIso = `${y}-${m}-${d}`;
+
+            const hasDatedDays = days.some(day => Boolean(day?.date));
+            const todayBoard = hasDatedDays
+                ? (days.find(day => day?.date === todayIso) || null)
+                : (fallbackBoard || days[0] || null);
+
+            if (!todayBoard) {
+                return { phase: 'outside_shift', board: fallbackBoard || days[0] || DEFAULT_SHIFT_BOARD };
+            }
+
+            const bounds = getShiftTimeBounds(todayBoard);
+            if (!bounds) {
+                return { phase: 'outside_shift', board: todayBoard };
+            }
+
+            const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+            if (nowMinutes >= bounds.shiftStart && nowMinutes < bounds.shiftEnd) {
+                return { phase: 'in_shift', board: todayBoard };
+            }
+            if (nowMinutes >= bounds.shiftEnd && nowMinutes < bounds.shiftEnd + 60) {
+                return { phase: 'post_shift_goodbye', board: todayBoard };
+            }
+            return { phase: 'outside_shift', board: todayBoard };
+        }
+
         function getCurrentHalfHourIndex(slots) {
             if (!Array.isArray(slots) || slots.length === 0) return 0;
             const now = new Date();
@@ -2421,12 +2483,6 @@
                 return days.find(d => d.id === selectedScheduleDayId) || days[0];
             }, [scheduleData, selectedScheduleDayId]);
 
-            const tvShiftBoard = useMemo(() => {
-                const days = scheduleData.days || [DEFAULT_SHIFT_BOARD];
-                const todayIso = getTodayIsoString();
-                return days.find(d => d.date === todayIso) || activeShiftBoard;
-            }, [scheduleData, activeShiftBoard]);
-
             const [scheduleSubView, setScheduleSubView] = useState('tv'); // 'tv' | 'stations' | 'table'
             const [selectedSlotIndex, setSelectedSlotIndex] = useState(() =>
                 getCurrentHalfHourIndex(DEFAULT_SHIFT_BOARD.timeSlots)
@@ -2447,6 +2503,12 @@
             const [isParsingFile, setIsParsingFile] = useState(false);
             const [parsingStatusText, setParsingStatusText] = useState('');
             const [isDraggingScheduleFile, setIsDraggingScheduleFile] = useState(false);
+            const [excelWorkbookData, setExcelWorkbookData] = useState(null);
+            const [showExcelCellPicker, setShowExcelCellPicker] = useState(false);
+            const [activeExcelSheet, setActiveExcelSheet] = useState('');
+            const [excelSelection, setExcelSelection] = useState({ startRow: 0, startCol: 0, endRow: 0, endCol: 0 });
+            const [excelRangeInput, setExcelRangeInput] = useState('');
+            const [isDraggingExcelCells, setIsDraggingExcelCells] = useState(false);
 
             // Lazy-load Excel, PDF & OCR libraries only when an admin opens the schedule import modal
             useEffect(() => {
@@ -2493,6 +2555,10 @@
             const [isAutoScrolling, setIsAutoScrolling] = useState(true);
             const [tvDuration, setTvDuration] = useState(25000);
             const [timeString, setTimeString] = useState('');
+            const [tvClockMinuteTick, setTvClockMinuteTick] = useState(() => {
+                const now = new Date();
+                return `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${now.getHours()}-${now.getMinutes()}`;
+            });
 
             const [showFormModal, setShowFormModal] = useState(false);
             const [editingNotice, setEditingNotice] = useState(null);
@@ -2805,10 +2871,14 @@
 
             // Clock & Escape key
             useEffect(() => {
-                const timer = setInterval(() => {
+                const updateClock = () => {
                     const now = new Date();
                     setTimeString(now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-                }, 1000);
+                    const nextTick = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${now.getHours()}-${now.getMinutes()}`;
+                    setTvClockMinuteTick(prev => (prev === nextTick ? prev : nextTick));
+                };
+                updateClock();
+                const timer = setInterval(updateClock, 1000);
                 return () => clearInterval(timer);
             }, []);
 
@@ -2828,46 +2898,58 @@
                 weekAgo.setDate(weekAgo.getDate() - 7);
                 weekAgo.setHours(0, 0, 0, 0);
 
-                const today = new Date();
-                today.setHours(0, 0, 0, 0);
-
                 return activeNotices
                     .filter(n => {
                         if (n.showOnTv === false) return false;
-                        if (n.pinned) {
-                            if (n.expiresAt) {
-                                const exp = new Date(n.expiresAt);
-                                exp.setHours(0, 0, 0, 0);
-                                if (exp < today) return false;
-                            }
-                            return true;
-                        }
+                        if (n.expiresAt && isShortageDatePassed(n.expiresAt)) return false;
+                        if (n.pinned) return true;
                         const d = new Date(n.createdAt);
                         return d >= weekAgo;
                     })
                     .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
             }, [activeNotices]);
 
+            const tvShiftStatus = useMemo(() => {
+                return getTvShiftStatus(scheduleData, activeShiftBoard, new Date());
+            }, [scheduleData, activeShiftBoard, tvClockMinuteTick]);
+
+            const tvShiftBoard = tvShiftStatus.board;
+            const tvShiftPhase = tvShiftStatus.phase; // 'in_shift' | 'post_shift_goodbye' | 'outside_shift'
+
             const tvSlides = useMemo(() => {
-                const fixedSlides = [
-                    {
-                        id: 'fixed-tv-schedule-stations',
-                        slideType: 'schedule_stations',
-                        title: 'מדריכים ודיילים לפי עמדות ומיקומים',
-                        content: ''
-                    },
-                    {
-                        id: 'fixed-tv-schedule-table',
-                        slideType: 'schedule_table',
-                        title: 'טבלת לו״ז מלאה',
-                        content: ''
-                    }
-                ];
-                return [...fixedSlides, ...tvNotices];
-            }, [tvNotices]);
+                if (tvShiftPhase === 'post_shift_goodbye') {
+                    return [];
+                }
+                if (tvShiftPhase === 'in_shift') {
+                    const fixedSlides = [
+                        {
+                            id: 'fixed-tv-schedule-stations',
+                            slideType: 'schedule_stations',
+                            title: 'מדריכים ודיילים לפי עמדות ומיקומים',
+                            content: ''
+                        },
+                        {
+                            id: 'fixed-tv-schedule-table',
+                            slideType: 'schedule_table',
+                            title: 'טבלת לו״ז מלאה',
+                            content: ''
+                        }
+                    ];
+                    return [...fixedSlides, ...tvNotices];
+                }
+                return [...tvNotices];
+            }, [tvNotices, tvShiftPhase]);
 
             useEffect(() => {
-                if (viewMode !== 'tv' || !isAutoScrolling || tvSlides.length === 0) return;
+                if (tvSlides.length === 0) {
+                    setCurrentTvIndex(0);
+                } else if (currentTvIndex >= tvSlides.length) {
+                    setCurrentTvIndex(0);
+                }
+            }, [tvSlides.length, currentTvIndex]);
+
+            useEffect(() => {
+                if (viewMode !== 'tv' || tvShiftPhase === 'post_shift_goodbye' || !isAutoScrolling || tvSlides.length <= 1) return;
 
                 const currentSlide = tvSlides[currentTvIndex % tvSlides.length];
                 let calculatedDuration = 22000;
@@ -2883,7 +2965,7 @@
                 }, calculatedDuration);
 
                 return () => clearTimeout(timer);
-            }, [viewMode, isAutoScrolling, currentTvIndex, tvSlides]);
+            }, [viewMode, tvShiftPhase, isAutoScrolling, currentTvIndex, tvSlides]);
 
             // Auth & Form Handlers
             const handleAdminLogin = (e) => {
@@ -5054,14 +5136,14 @@
                                     <span>תצוגת טלוויזיה (מתאים למסך אופקי)</span>
                                 </button>
                                 <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 select-all">
-                                    גרסה 1.68
+                                    גרסה 1.69
                                 </span>
                             </div>
                         </div>
                     </footer>
 
                     {/* ==============================================
-                        TV MODE OVERLAY (Includes 2 Permanent Schedule Slides + Notices)
+                        TV MODE OVERLAY (Shift-Aware Schedule + Goodbye Screen + Notices)
                        ============================================== */}
                     {viewMode === 'tv' && (
                         <div className="fixed inset-0 bg-slate-100 text-slate-900 z-50 flex flex-col justify-between p-4 sm:p-6 overflow-hidden select-none">
@@ -5085,8 +5167,8 @@
                                 </div>
                             </div>
 
-                            {/* TV Progress Bar */}
-                            {tvSlides.length > 0 && isAutoScrolling && (
+                            {/* TV Progress Bar (Hidden during post-shift goodbye or single/empty slide) */}
+                            {tvShiftPhase !== 'post_shift_goodbye' && tvSlides.length > 1 && isAutoScrolling && (
                                 <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden my-2 sm:my-3 shrink-0">
                                     <div
                                         key={`${currentTvIndex}-${tvDuration}`}
@@ -5096,9 +5178,23 @@
                                 </div>
                             )}
 
-                            {/* TV Main Content: Main Slide on Right + Fixed Table of Contents Sidebar on Left */}
+                            {/* TV Main Content */}
                             <div className="flex-1 min-h-0 flex flex-col lg:flex-row items-stretch justify-between gap-4 sm:gap-5 py-1 overflow-hidden">
-                                {(() => {
+                                {tvShiftPhase === 'post_shift_goodbye' ? (
+                                    <div className="animate-tv-fade flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center bg-white border border-slate-200 rounded-3xl p-8 relative overflow-hidden shadow-lg text-center">
+                                        <div className="absolute top-0 left-0 right-0 h-3 bg-gradient-to-l from-teal-600 to-emerald-600"></div>
+                                        <h2 className="text-5xl sm:text-7xl lg:text-8xl font-extrabold text-slate-900 tracking-tight">
+                                            להתראות לכולם! 👋
+                                        </h2>
+                                    </div>
+                                ) : tvSlides.length === 0 ? (
+                                    <div className="animate-tv-fade flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center bg-white border border-slate-200 rounded-3xl p-8 relative overflow-hidden shadow-lg text-center">
+                                        <div className="absolute top-0 left-0 right-0 h-3 bg-gradient-to-l from-teal-600 to-emerald-600"></div>
+                                        <p className="text-3xl sm:text-5xl font-extrabold text-slate-600">
+                                            אין מודעות פעילות להצגה כרגע
+                                        </p>
+                                    </div>
+                                ) : (() => {
                                     const activeSlideIdx = currentTvIndex % tvSlides.length;
                                     const currentSlide = tvSlides[activeSlideIdx];
                                     const cat = !currentSlide?.slideType
@@ -5139,33 +5235,39 @@
 
                             {/* TV Controls Bottom Bar */}
                             <div className="flex items-center justify-between border-t border-slate-200 pt-3 sm:pt-4 text-slate-600 shrink-0">
-                                <div className="flex items-center gap-3">
-                                    <button
-                                        onClick={() => setCurrentTvIndex(prev => (prev - 1 + tvSlides.length) % Math.max(1, tvSlides.length))}
-                                        className="p-2.5 bg-white hover:bg-slate-100 rounded-xl border border-slate-300 shadow-sm text-slate-800 font-bold"
-                                        title="השקופית הקודמת"
-                                    >
-                                        ▶️
-                                    </button>
-                                    <span className="text-sm font-bold text-slate-700">
-                                        {(currentTvIndex % tvSlides.length) + 1} מתוך {tvSlides.length}
-                                    </span>
-                                    <button
-                                        onClick={() => setCurrentTvIndex(prev => (prev + 1) % Math.max(1, tvSlides.length))}
-                                        className="p-2.5 bg-white hover:bg-slate-100 rounded-xl border border-slate-300 shadow-sm text-slate-800 font-bold"
-                                        title="השקופית הבאה"
-                                    >
-                                        ◀️
-                                    </button>
-                                </div>
+                                {tvShiftPhase !== 'post_shift_goodbye' && tvSlides.length > 0 ? (
+                                    <div className="flex items-center gap-3">
+                                        <button
+                                            onClick={() => setCurrentTvIndex(prev => (prev - 1 + tvSlides.length) % Math.max(1, tvSlides.length))}
+                                            className="p-2.5 bg-white hover:bg-slate-100 rounded-xl border border-slate-300 shadow-sm text-slate-800 font-bold"
+                                            title="השקופית הקודמת"
+                                        >
+                                            ▶️
+                                        </button>
+                                        <span className="text-sm font-bold text-slate-700">
+                                            {(currentTvIndex % tvSlides.length) + 1} מתוך {tvSlides.length}
+                                        </span>
+                                        <button
+                                            onClick={() => setCurrentTvIndex(prev => (prev + 1) % Math.max(1, tvSlides.length))}
+                                            className="p-2.5 bg-white hover:bg-slate-100 rounded-xl border border-slate-300 shadow-sm text-slate-800 font-bold"
+                                            title="השקופית הבאה"
+                                        >
+                                            ◀️
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <div></div>
+                                )}
 
                                 <div className="flex items-center gap-4">
-                                    <button
-                                        onClick={() => setIsAutoScrolling(!isAutoScrolling)}
-                                        className={`px-4 py-2 rounded-xl text-sm font-bold border shadow-sm transition ${isAutoScrolling ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-white text-slate-700 border-slate-300'}`}
-                                    >
-                                        {isAutoScrolling ? 'החלפה אוטומטית' : 'החלפה מושהית'}
-                                    </button>
+                                    {tvShiftPhase !== 'post_shift_goodbye' && tvSlides.length > 1 && (
+                                        <button
+                                            onClick={() => setIsAutoScrolling(!isAutoScrolling)}
+                                            className={`px-4 py-2 rounded-xl text-sm font-bold border shadow-sm transition ${isAutoScrolling ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-white text-slate-700 border-slate-300'}`}
+                                        >
+                                            {isAutoScrolling ? 'החלפה אוטומטית' : 'החלפה מושהית'}
+                                        </button>
+                                    )}
                                     <span className="text-xs text-slate-500 hidden sm:inline">גן המדע ע"ש קלור</span>
                                 </div>
                             </div>
