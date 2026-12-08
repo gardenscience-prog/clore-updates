@@ -531,6 +531,7 @@
             revision: 5,
             title: 'לוח שיבוץ עמדות ומתחמים - ראשון 06.12',
             updatedAt: '06/12/2026',
+            highlightBreaks: true,
             shiftManagers: {
                 stewardsManager: 'דבש סדן',
                 guidesManager: 'איתי מרדר',
@@ -799,6 +800,7 @@
                         id,
                         date: day.date || '',
                         label: day.label || extractDayLabelFromTitle(day.title, day.date),
+                        highlightBreaks: day.highlightBreaks !== false,
                         shiftManagers,
                         timeSlots: Array.isArray(day.timeSlots) && day.timeSlots.length > 0 ? day.timeSlots : DEFAULT_SHIFT_BOARD.timeSlots,
                         staff: filterStaffNotInShiftManagers(day.staff, shiftManagers)
@@ -825,6 +827,7 @@
                     id: raw.id || DEFAULT_DAY_ID,
                     date: raw.date || '2026-12-06',
                     label: raw.label || extractDayLabelFromTitle(raw.title, raw.date || '2026-12-06'),
+                    highlightBreaks: raw.highlightBreaks !== false,
                     shiftManagers,
                     staff: filterStaffNotInShiftManagers(raw.staff, shiftManagers)
                 };
@@ -885,21 +888,17 @@
             return slots.length - 1;
         }
 
-        // Normalize station names:
-        // - Unify "מסתובב" and "מסתובבת" into "מסתובבים ברחבי המוזיאון"
-        // - Group all "מקטע" assignments as "הדרכות קצרות"
         function normalizeStationGroup(rawAssignment) {
-            const clean = String(rawAssignment || '').trim();
-            if (!clean || clean === '-') return 'לא משובץ';
-            if (clean === 'לא במשמרת') return 'לא במשמרת';
-            if (clean.includes('מקטע')) return 'הדרכות קצרות';
-            if (clean === 'מסתובב' || clean === 'מסתובבת' || clean.includes('מסתובב')) {
-                return 'מסתובבים ברחבי המוזיאון';
-            }
-            return clean;
+            const val = String(rawAssignment || '').trim();
+            if (!val || val === '-' || val === 'לא משובץ') return 'לא משובץ';
+            if (val === 'לא במשמרת') return 'לא במשמרת';
+            if (val.includes('הפסקה')) return 'הפסקה';
+            if (val.includes('מסתובב')) return 'מסתובבים ברחבי המוזיאון';
+            if (val.startsWith('מקטע') || val.includes('הדרכות קצרות')) return 'הדרכות קצרות';
+            return val;
         }
 
-        function getAssignmentBadgeStyle(assignment, customHex = null) {
+        function getAssignmentBadgeStyle(assignment, customHex = null, highlightBreaks = true) {
             const val = String(assignment || '').trim();
             const isOffShift = val === 'לא במשמרת' || isBlackCellColor(customHex);
 
@@ -914,6 +913,23 @@
                         backgroundColor: DARK_GRAY_OFF_SHIFT_HEX,
                         color: '#ffffff',
                         borderColor: '#1e293b'
+                    }
+                };
+            }
+
+            if (highlightBreaks && val.includes('הפסקה')) {
+                return {
+                    bg: 'bg-white',
+                    text: 'text-slate-950 font-extrabold',
+                    border: 'border-2 border-black',
+                    dot: '#000000',
+                    icon: '☕',
+                    inlineStyle: {
+                        backgroundColor: '#ffffff',
+                        color: '#09090b',
+                        borderColor: '#000000',
+                        borderWidth: '2.5px',
+                        borderStyle: 'solid'
                     }
                 };
             }
@@ -1731,6 +1747,7 @@
             }, []);
 
             const timeSlots = shiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
+            const highlightBreaks = shiftBoard.highlightBreaks !== false;
             const isShiftNow = isCurrentlyShiftHour(timeSlots);
             const currentIdx = getCurrentHalfHourIndex(timeSlots);
             const currentSlot = timeSlots[currentIdx] || timeSlots[0];
@@ -1887,13 +1904,22 @@
                                         className="flex flex-col min-w-0"
                                     >
                                         {colCards.map(([stationName, members]) => {
-                                            const style = getAssignmentBadgeStyle(stationName);
+                                            const isBreakStation = highlightBreaks && stationName.includes('הפסקה');
+                                            const style = getAssignmentBadgeStyle(stationName, null, highlightBreaks);
                                             const badgeFont = Math.max(10, Math.round(layoutCfg.fontSize * 0.72));
                                             return (
                                                 <div
                                                     key={stationName}
-                                                    style={{ padding: `${layoutCfg.pad}px` }}
-                                                    className={`rounded-2xl border ${style.border} bg-slate-50/90 flex flex-col shadow-2xs`}
+                                                    style={{
+                                                        padding: `${layoutCfg.pad}px`,
+                                                        ...(isBreakStation ? {
+                                                            backgroundColor: '#ffffff',
+                                                            borderColor: '#000000',
+                                                            borderWidth: '2.5px',
+                                                            borderStyle: 'solid'
+                                                        } : {})
+                                                    }}
+                                                    className={`rounded-2xl border ${style.border} ${isBreakStation ? 'bg-white' : 'bg-slate-50/90'} flex flex-col shadow-2xs`}
                                                 >
                                                     <div className="flex items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-slate-200/80">
                                                         <div className="flex items-center gap-1.5 min-w-0">
@@ -1916,14 +1942,26 @@
                                                     <div className="flex flex-col gap-1">
                                                         {members.map(person => {
                                                             const showSubDetail = stationName === 'הדרכות קצרות' && person.rawCurr !== 'הדרכות קצרות';
+                                                            const isMemberBreak = highlightBreaks && String(person.rawCurr || '').includes('הפסקה');
+                                                            const isNextBreak = highlightBreaks && String(person.nextVal || '').includes('הפסקה');
                                                             return (
                                                                 <div
                                                                     key={person.id}
                                                                     style={{
-                                                                        ...(person.currHex ? { backgroundColor: person.currHex, color: getContrastTextColor(person.currHex) } : {}),
+                                                                        ...(isMemberBreak
+                                                                            ? {
+                                                                                backgroundColor: '#ffffff',
+                                                                                color: '#09090b',
+                                                                                borderColor: '#000000',
+                                                                                borderWidth: '2px',
+                                                                                borderStyle: 'solid'
+                                                                            }
+                                                                            : person.currHex
+                                                                                ? { backgroundColor: person.currHex, color: getContrastTextColor(person.currHex) }
+                                                                                : {}),
                                                                         padding: `${Math.max(4, Math.round(layoutCfg.pad * 0.4))}px ${Math.max(8, Math.round(layoutCfg.pad * 0.6))}px`
                                                                     }}
-                                                                    className={`${person.currHex ? '' : 'bg-white text-slate-800'} rounded-xl border border-slate-200/80 flex items-center justify-between gap-1.5`}
+                                                                    className={`${isMemberBreak ? 'bg-white text-slate-950' : person.currHex ? '' : 'bg-white text-slate-800'} rounded-xl border border-slate-200/80 flex items-center justify-between gap-1.5`}
                                                                 >
                                                                     <div className="flex items-center gap-1.5 min-w-0">
                                                                         <span
@@ -1949,8 +1987,23 @@
                                                                     </div>
                                                                     {person.nextVal && (
                                                                         <span
-                                                                            style={{ fontSize: `${badgeFont}px` }}
-                                                                            className={`font-bold shrink-0 truncate max-w-[110px] ${person.currHex ? 'opacity-90' : 'text-slate-500'}`}
+                                                                            style={{
+                                                                                fontSize: `${badgeFont}px`,
+                                                                                ...(isNextBreak ? {
+                                                                                    backgroundColor: '#ffffff',
+                                                                                    color: '#09090b',
+                                                                                    borderColor: '#000000',
+                                                                                    borderWidth: '1.5px',
+                                                                                    borderStyle: 'solid'
+                                                                                } : {})
+                                                                            }}
+                                                                            className={`font-bold shrink-0 truncate max-w-[115px] ${
+                                                                                isNextBreak
+                                                                                    ? 'px-1.5 py-0.5 rounded'
+                                                                                    : person.currHex && !isMemberBreak
+                                                                                        ? 'opacity-90'
+                                                                                        : 'text-slate-500'
+                                                                            }`}
                                                                             title={`הבא: ${person.nextVal}`}
                                                                         >
                                                                             ← {person.nextVal}
@@ -1975,6 +2028,7 @@
         // Fixed TV Slide 2: Full Daily Schedule Table (High-contrast columns & rows + Shift Managers Row + HEX cell colors)
         function TvScheduleTableSlide({ shiftBoard, slideKey }) {
             const timeSlots = shiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
+            const highlightBreaks = shiftBoard.highlightBreaks !== false;
             const currentIdx = getCurrentHalfHourIndex(timeSlots);
             const currentSlot = timeSlots[currentIdx] || timeSlots[0];
             const nextSlot = currentIdx + 1 < timeSlots.length ? timeSlots[currentIdx + 1] : null;
@@ -2065,7 +2119,7 @@
                                             {timeSlots.map((slot, cIdx) => {
                                                 const val = person.assignments?.[slot] || '-';
                                                 const customHex = person.assignmentColors?.[slot] || null;
-                                                const style = getAssignmentBadgeStyle(val, customHex);
+                                                const style = getAssignmentBadgeStyle(val, customHex, highlightBreaks);
                                                 const isCurr = slot === currentSlot;
                                                 const isNext = slot === nextSlot;
                                                 return (
@@ -2242,6 +2296,7 @@
             const [csvPreviewColors, setCsvPreviewColors] = useState([]);
             const [csvShiftManagers, setCsvShiftManagers] = useState(EMPTY_SHIFT_MANAGERS);
             const [csvTitleInput, setCsvTitleInput] = useState('');
+            const [csvHighlightBreaks, setCsvHighlightBreaks] = useState(true);
             const [csvError, setCsvError] = useState('');
             const [isParsingFile, setIsParsingFile] = useState(false);
             const [isDraggingScheduleFile, setIsDraggingScheduleFile] = useState(false);
@@ -3030,6 +3085,7 @@
                 setCsvModalMode('edit');
                 setCsvDateInput(board.date || '');
                 setCsvShiftManagers({ ...EMPTY_SHIFT_MANAGERS, ...(board.shiftManagers || {}) });
+                setCsvHighlightBreaks(board.highlightBreaks !== false);
                 setCsvPreviewGrid(buildGridFromBoard(board));
                 setCsvPreviewColors(buildColorGridFromBoard(board));
                 setCsvTitleInput(board.title || 'לוח שיבוץ מעודכן');
@@ -3045,6 +3101,7 @@
                 setCsvModalMode('add');
                 setCsvDateInput(suggestedIso);
                 setCsvShiftManagers({ ...EMPTY_SHIFT_MANAGERS, ...(activeShiftBoard.shiftManagers || {}) });
+                setCsvHighlightBreaks(true);
                 setCsvTitleInput(label ? `לוח שיבוץ עמדות ומתחמים - ${label}` : 'לוח שיבוץ עמדות ומתחמים - יום חדש');
                 setCsvPreviewGrid(buildGridFromBoard(activeShiftBoard));
                 setCsvPreviewColors(buildColorGridFromBoard(activeShiftBoard));
@@ -3336,7 +3393,8 @@
                         ...parsedBoard,
                         id: newDayId,
                         date: csvDateInput || '',
-                        label: dayLabel
+                        label: dayLabel,
+                        highlightBreaks: csvHighlightBreaks
                     };
                     const updatedDays = [...(scheduleData.days || []), newDayObj].sort((a, b) => {
                         if (a.date && b.date) return a.date.localeCompare(b.date);
@@ -3358,7 +3416,8 @@
                                 ...parsedBoard,
                                 id: targetId,
                                 date: csvDateInput || day.date || '',
-                                label: dayLabel
+                                label: dayLabel,
+                                highlightBreaks: csvHighlightBreaks
                             }
                             : day
                     );
@@ -3415,6 +3474,7 @@
             const handleResetDefaultShiftBoard = () => {
                 setScheduleData(DEFAULT_SCHEDULE_DATA);
                 setSelectedScheduleDayId(DEFAULT_DAY_ID);
+                setCsvHighlightBreaks(true);
                 syncShiftBoardToCloud(DEFAULT_SCHEDULE_DATA);
                 setSelectedSlotIndex(getCurrentHalfHourIndex(DEFAULT_SHIFT_BOARD.timeSlots));
                 setShowCsvModal(false);
@@ -3435,6 +3495,7 @@
 
             // Computed Shift Board Data for Current & Next Half-Hour
             const timeSlots = activeShiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
+            const activeHighlightBreaks = activeShiftBoard.highlightBreaks !== false;
             const isShiftActiveNow = isCurrentlyShiftHour(timeSlots);
             const safeSlotIdx = Math.min(Math.max(0, selectedSlotIndex), timeSlots.length - 1);
             const activeSlot = timeSlots[safeSlotIdx] || timeSlots[0];
@@ -4261,7 +4322,7 @@
                                                                                 {members.map(person => {
                                                                                     const val = person.assignments?.[panel.slot] || 'מסתובב';
                                                                                     const customHex = person.assignmentColors?.[panel.slot] || null;
-                                                                                    const style = getAssignmentBadgeStyle(val, customHex);
+                                                                                    const style = getAssignmentBadgeStyle(val, customHex, activeHighlightBreaks);
                                                                                     return (
                                                                                         <button
                                                                                             key={person.id}
@@ -4307,14 +4368,21 @@
                                             <ShiftManagersBar shiftManagers={activeShiftBoard.shiftManagers} />
                                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
                                                 {groupedStationsForActiveSlot.map(([stationName, members]) => {
-                                                    const style = getAssignmentBadgeStyle(stationName);
+                                                    const isBreakStation = activeHighlightBreaks && stationName.includes('הפסקה');
+                                                    const style = getAssignmentBadgeStyle(stationName, null, activeHighlightBreaks);
                                                     return (
                                                         <div
                                                             key={stationName}
-                                                            className={`bg-white dark:bg-slate-900 rounded-2xl p-4 border ${style.border} shadow-sm flex flex-col gap-3`}
+                                                            style={isBreakStation ? {
+                                                                backgroundColor: '#ffffff',
+                                                                borderColor: '#000000',
+                                                                borderWidth: '2.5px',
+                                                                borderStyle: 'solid'
+                                                            } : undefined}
+                                                            className={`${isBreakStation ? 'bg-white' : 'bg-white dark:bg-slate-900'} rounded-2xl p-4 border ${style.border} shadow-sm flex flex-col gap-3`}
                                                         >
                                                             <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                                                                <h3 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
+                                                                <h3 className={`font-extrabold text-base ${isBreakStation ? 'text-slate-950' : 'text-slate-900 dark:text-white'} flex items-center gap-2`}>
                                                                     <span>{style.icon}</span>
                                                                     <span>{stationName}</span>
                                                                 </h3>
@@ -4325,23 +4393,39 @@
                                                             <div className="space-y-2">
                                                                 {members.map(person => {
                                                                     const showSegmentDetail = stationName === 'הדרכות קצרות' && person.rawCurr !== 'הדרכות קצרות';
+                                                                    const isMemberBreak = activeHighlightBreaks && String(person.rawCurr || '').includes('הפסקה');
+                                                                    const isNextBreak = activeHighlightBreaks && String(person.nextVal || '').includes('הפסקה');
                                                                     return (
                                                                         <button
                                                                             key={person.id}
                                                                             type="button"
                                                                             onClick={() => setSelectedPersonModal(person)}
-                                                                            style={person.currHex ? { backgroundColor: person.currHex, color: getContrastTextColor(person.currHex) } : undefined}
+                                                                            style={
+                                                                                isMemberBreak
+                                                                                    ? {
+                                                                                        backgroundColor: '#ffffff',
+                                                                                        color: '#09090b',
+                                                                                        borderColor: '#000000',
+                                                                                        borderWidth: '2px',
+                                                                                        borderStyle: 'solid'
+                                                                                    }
+                                                                                    : person.currHex
+                                                                                        ? { backgroundColor: person.currHex, color: getContrastTextColor(person.currHex) }
+                                                                                        : undefined
+                                                                            }
                                                                             className={`w-full flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700 text-right transition ${
-                                                                                person.currHex
-                                                                                    ? 'hover:opacity-90'
-                                                                                    : 'bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                                                                isMemberBreak
+                                                                                    ? 'bg-white text-slate-950 hover:bg-slate-50'
+                                                                                    : person.currHex
+                                                                                        ? 'hover:opacity-90'
+                                                                                        : 'bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800'
                                                                             }`}
                                                                         >
                                                                             <div className="flex items-center gap-2 min-w-0">
                                                                                 <span className={`text-[11px] font-bold px-2 py-0.5 rounded ${person.role === 'הדרכה' ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'}`}>
                                                                                     {person.role === 'הדרכה' ? 'מדריך' : 'דייל'}
                                                                                 </span>
-                                                                                <span className={`font-extrabold text-sm truncate ${person.currHex ? '' : 'text-slate-900 dark:text-slate-100'}`}>
+                                                                                <span className={`font-extrabold text-sm truncate ${isMemberBreak || person.currHex ? '' : 'text-slate-900 dark:text-slate-100'}`}>
                                                                                     {person.name}
                                                                                 </span>
                                                                                 {showSegmentDetail && (
@@ -4351,7 +4435,22 @@
                                                                                 )}
                                                                             </div>
                                                                             {person.nextVal && (
-                                                                                <span className={`text-xs font-bold shrink-0 ${person.currHex ? 'opacity-90' : 'text-slate-500 dark:text-slate-400'}`}>
+                                                                                <span
+                                                                                    style={isNextBreak ? {
+                                                                                        backgroundColor: '#ffffff',
+                                                                                        color: '#09090b',
+                                                                                        borderColor: '#000000',
+                                                                                        borderWidth: '1.5px',
+                                                                                        borderStyle: 'solid'
+                                                                                    } : undefined}
+                                                                                    className={`text-xs font-bold shrink-0 ${
+                                                                                        isNextBreak
+                                                                                            ? 'px-2 py-0.5 rounded-md'
+                                                                                            : person.currHex && !isMemberBreak
+                                                                                                ? 'opacity-90'
+                                                                                                : 'text-slate-500 dark:text-slate-400'
+                                                                                    }`}
+                                                                                >
                                                                                     הבא: {person.nextVal}
                                                                                 </span>
                                                                             )}
@@ -4428,7 +4527,7 @@
                                                                     {timeSlots.map((slot, cIdx) => {
                                                                         const val = person.assignments?.[slot] || '-';
                                                                         const customHex = person.assignmentColors?.[slot] || null;
-                                                                        const style = getAssignmentBadgeStyle(val, customHex);
+                                                                        const style = getAssignmentBadgeStyle(val, customHex, activeHighlightBreaks);
                                                                         const isCurr = slot === activeSlot;
                                                                         const isNext = slot === nextSlot;
                                                                         return (
@@ -4815,7 +4914,7 @@
                                     <span>תצוגת טלוויזיה (מתאים למסך אופקי)</span>
                                 </button>
                                 <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 select-all">
-                                    גרסה 1.64
+                                    גרסה 1.65
                                 </span>
                             </div>
                         </div>
@@ -4960,7 +5059,7 @@
                                     {timeSlots.map((slot) => {
                                         const val = selectedPersonModal.assignments?.[slot] || 'מסתובב';
                                         const customHex = selectedPersonModal.assignmentColors?.[slot] || null;
-                                        const style = getAssignmentBadgeStyle(val, customHex);
+                                        const style = getAssignmentBadgeStyle(val, customHex, activeHighlightBreaks);
                                         const isCurr = slot === activeSlot;
                                         return (
                                             <div
@@ -5100,95 +5199,119 @@
                                         </div>
                                     </div>
 
+                                    {/* Highlight Breaks Checkbox Option (Default: ON) */}
+                                    <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                                        <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                                            <input
+                                                type="checkbox"
+                                                checked={csvHighlightBreaks}
+                                                onChange={(e) => setCsvHighlightBreaks(e.target.checked)}
+                                                className="w-4 h-4 rounded accent-slate-900 cursor-pointer"
+                                            />
+                                            <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                                                הדגש הפסקות
+                                            </span>
+                                        </label>
+                                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                                            {csvHighlightBreaks
+                                                ? '☕ משבצות "הפסקה" יוצגו עם רקע לבן ומסגרת שחורה מודגשת לכל העובדים'
+                                                : 'הדגשת ההפסקות כבויה (יוצג צבע רגיל)'}
+                                        </span>
+                                    </div>
+
                                     {/* Excel Sheet & Specific Cell Range Picker */}
                                     {excelWorkbookData && (
-                                        <div className="bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800/80 rounded-2xl p-3.5 space-y-3">
+                                        <div className="bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 rounded-2xl p-3.5 space-y-3">
                                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                <div className="flex items-center gap-2">
                                                     <span className="text-xs font-extrabold text-emerald-900 dark:text-emerald-200">
-                                                        📗 גיליונות בקובץ ({excelWorkbookData.fileName}):
+                                                        📑 קובץ Excel: {excelWorkbookData.fileName}
                                                     </span>
-                                                    {excelWorkbookData.sheetNames.map(sName => (
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowExcelCellPicker(prev => !prev)}
+                                                    className="text-xs font-bold text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 px-3 py-1 rounded-xl hover:bg-emerald-100/60 transition"
+                                                >
+                                                    {showExcelCellPicker ? 'הסתר בחירת תאים' : '🎯 בחר טווח תאים מהגיליון'}
+                                                </button>
+                                            </div>
+
+                                            {/* Sheet Tabs */}
+                                            {excelWorkbookData.sheetNames.length > 1 && (
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">גיליון:</span>
+                                                    {excelWorkbookData.sheetNames.map(sheetName => (
                                                         <button
-                                                            key={sName}
+                                                            key={sheetName}
                                                             type="button"
-                                                            onClick={() => handleSelectExcelSheet(sName)}
+                                                            onClick={() => handleSelectExcelSheet(sheetName)}
                                                             className={`px-3 py-1 rounded-lg text-xs font-bold border transition ${
-                                                                activeExcelSheet === sName
+                                                                activeExcelSheet === sheetName
                                                                     ? 'bg-emerald-600 text-white border-emerald-600'
                                                                     : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100'
                                                             }`}
                                                         >
-                                                            {sName}
+                                                            {sheetName}
                                                         </button>
                                                     ))}
                                                 </div>
-
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setShowExcelCellPicker(prev => !prev)}
-                                                    className="bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-xs font-extrabold px-3 py-1.5 rounded-xl hover:bg-emerald-100/70 transition"
-                                                >
-                                                    {showExcelCellPicker ? '🔼 הסתר בורר תאים' : '🎯 בחירת טווח תאים ספציפי'}
-                                                </button>
-                                            </div>
+                                            )}
 
                                             {showExcelCellPicker && activeExcelSheet && (() => {
-                                                const sheetRows = excelWorkbookData.sheets[activeExcelSheet] || [];
+                                                const sheetGrid = excelWorkbookData.sheets[activeExcelSheet] || [];
                                                 const sheetColors = excelWorkbookData.colorSheets?.[activeExcelSheet] || [];
+                                                const maxCols = Math.max(1, ...sheetGrid.map(r => (r || []).length));
                                                 const rMin = Math.min(excelSelection.startRow, excelSelection.endRow);
                                                 const rMax = Math.max(excelSelection.startRow, excelSelection.endRow);
                                                 const cMin = Math.min(excelSelection.startCol, excelSelection.endCol);
                                                 const cMax = Math.max(excelSelection.startCol, excelSelection.endCol);
-                                                const maxDisplayCols = Math.min(30, Math.max(1, ...sheetRows.map(r => r.length)));
-                                                const maxDisplayRows = Math.min(80, sheetRows.length);
 
                                                 return (
-                                                    <div className="space-y-2.5 pt-2 border-t border-emerald-200/80 dark:border-emerald-800/60">
+                                                    <div className="space-y-2.5">
                                                         <div className="flex flex-wrap items-center justify-between gap-2">
                                                             <div className="flex items-center gap-2">
-                                                                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">טווח נבחר:</span>
+                                                                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">טווח תאים נבחר:</label>
                                                                 <input
                                                                     type="text"
                                                                     dir="ltr"
                                                                     value={excelRangeInput}
                                                                     onChange={(e) => handleExcelRangeTextChange(e.target.value)}
-                                                                    className="w-28 bg-white dark:bg-slate-900 border border-emerald-400 rounded-lg px-2.5 py-1 text-xs font-mono font-extrabold text-center text-slate-900 dark:text-white"
+                                                                    placeholder="A1:P20"
+                                                                    className="w-28 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-slate-900 dark:text-white"
                                                                 />
-                                                                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                                                    (לחץ וגרור על התאים בטבלה מטה כדי לסמן טווח)
-                                                                </span>
                                                             </div>
                                                             <button
                                                                 type="button"
                                                                 onClick={handleConfirmExcelCellSelection}
                                                                 className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold px-4 py-1.5 rounded-xl shadow-sm transition"
                                                             >
-                                                                ✓ טען תאים נבחרים לתצוגה מקדימה
+                                                                ✓ אשר טווח תאים שנבחר
                                                             </button>
                                                         </div>
 
-                                                        <div className="max-h-64 overflow-auto rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 select-none">
-                                                            <table className="border-collapse text-[11px] w-max">
-                                                                <thead className="sticky top-0 z-10 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                                                        <div className="max-h-56 overflow-auto rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 select-none">
+                                                            <table className="border-collapse text-[11px]">
+                                                                <thead className="sticky top-0 z-10 bg-slate-200 dark:bg-slate-800">
                                                                     <tr>
-                                                                        <th className="px-2 py-1 border border-slate-300 dark:border-slate-700 font-mono">#</th>
-                                                                        {Array.from({ length: maxDisplayCols }).map((_, cIdx) => (
-                                                                            <th key={cIdx} className="px-2 py-1 border border-slate-300 dark:border-slate-700 font-mono min-w-[68px]">
+                                                                        <th className="px-2 py-1 border border-slate-300 dark:border-slate-700 text-slate-500">#</th>
+                                                                        {Array.from({ length: maxCols }).map((_, cIdx) => (
+                                                                            <th key={cIdx} className="px-2 py-1 border border-slate-300 dark:border-slate-700 font-mono text-slate-700 dark:text-slate-200">
                                                                                 {colIndexToExcelLetter(cIdx)}
                                                                             </th>
                                                                         ))}
                                                                     </tr>
                                                                 </thead>
                                                                 <tbody>
-                                                                    {sheetRows.slice(0, maxDisplayRows).map((row, rIdx) => (
+                                                                    {sheetGrid.map((row, rIdx) => (
                                                                         <tr key={rIdx}>
-                                                                            <td className="px-2 py-1 border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 font-mono font-bold text-center text-slate-500">
+                                                                            <td className="px-2 py-1 border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 font-mono font-bold text-slate-600 dark:text-slate-300 text-center">
                                                                                 {rIdx + 1}
                                                                             </td>
-                                                                            {Array.from({ length: maxDisplayCols }).map((_, cIdx) => {
-                                                                                const isSelected = rIdx >= rMin && rIdx <= rMax && cIdx >= cMin && cIdx <= cMax;
-                                                                                const cellBg = sheetColors[rIdx]?.[cIdx] || null;
+                                                                            {Array.from({ length: maxCols }).map((_, cIdx) => {
+                                                                                const cellVal = row?.[cIdx] ?? '';
+                                                                                const cellBg = sheetColors?.[rIdx]?.[cIdx] || null;
+                                                                                const isSelectedCell = rIdx >= rMin && rIdx <= rMax && cIdx >= cMin && cIdx <= cMax;
                                                                                 return (
                                                                                     <td
                                                                                         key={cIdx}
@@ -5200,21 +5323,16 @@
                                                                                         }}
                                                                                         onMouseEnter={() => {
                                                                                             if (!isDraggingExcelCells) return;
-                                                                                            setExcelSelection(prev => {
-                                                                                                const nextSel = { ...prev, endRow: rIdx, endCol: cIdx };
-                                                                                                setExcelRangeInput(formatExcelRange(nextSel));
-                                                                                                return nextSel;
-                                                                                            });
+                                                                                            const nextSel = { ...excelSelection, endRow: rIdx, endCol: cIdx };
+                                                                                            setExcelSelection(nextSel);
+                                                                                            setExcelRangeInput(formatExcelRange(nextSel));
                                                                                         }}
-                                                                                        onMouseUp={() => setIsDraggingExcelCells(false)}
                                                                                         style={cellBg ? { backgroundColor: cellBg, color: getContrastTextColor(cellBg) } : undefined}
-                                                                                        className={`px-2 py-1 border cursor-cell whitespace-nowrap max-w-[130px] truncate ${
-                                                                                            isSelected
-                                                                                                ? 'ring-2 ring-inset ring-emerald-500 font-extrabold'
-                                                                                                : 'border-slate-200 dark:border-slate-700'
-                                                                                        } ${!cellBg && isSelected ? 'bg-emerald-100/70 dark:bg-emerald-900/40' : ''}`}
+                                                                                        className={`px-2 py-1 border border-slate-300 dark:border-slate-700 whitespace-nowrap cursor-cell ${
+                                                                                            isSelectedCell ? 'ring-2 ring-inset ring-emerald-600 font-extrabold' : ''
+                                                                                        }`}
                                                                                     >
-                                                                                        {row[cIdx] || ''}
+                                                                                        {cellVal}
                                                                                     </td>
                                                                                 );
                                                                             })}
@@ -5229,61 +5347,68 @@
                                         </div>
                                     )}
 
-                                    {/* Long Break Warning */}
+                                    {/* Long Break Warnings */}
                                     {csvLongBreakWarnings.length > 0 && (
-                                        <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 rounded-2xl p-3 text-xs text-amber-900 dark:text-amber-200">
-                                            <div className="font-extrabold mb-1">⚠️ שימו לב - נמצאו עובדים עם יותר מחצי שעת הפסקה:</div>
-                                            <ul className="list-disc list-inside space-y-0.5">
-                                                {csvLongBreakWarnings.map(w => (
-                                                    <li key={w.name}>
-                                                        <span className="font-bold">{w.name}</span>: {w.breakSlots.join(', ')}
+                                        <div className="bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-bold p-3 rounded-xl space-y-1">
+                                            <div>⚠️ שים לב: זוהו עובדים עם יותר ממשבצת הפסקה אחת:</div>
+                                            <ul className="list-disc list-inside pr-2">
+                                                {csvLongBreakWarnings.map((w, idx) => (
+                                                    <li key={idx}>
+                                                        {w.name}: <span dir="ltr" className="font-mono">{w.breakSlots.join(', ')}</span>
                                                     </li>
                                                 ))}
                                             </ul>
                                         </div>
                                     )}
 
-                                    {/* Editable Grid Preview */}
+                                    {/* Editable Schedule Preview Table */}
                                     <div className="space-y-2">
-                                        <div className="flex items-center justify-between">
+                                        <div className="flex items-center justify-between gap-2">
                                             <span className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-                                                תצוגה מקדימה ועריכה ישירה של הטבלה ({csvPreviewGrid.length} שורות):
+                                                📋 תצוגה מקדימה ועריכת תאים ({Math.max(0, csvPreviewGrid.length - 1)} שורות עובדים):
                                             </span>
                                             <button
                                                 type="button"
                                                 onClick={handleAddCsvRow}
-                                                className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 transition"
+                                                className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-1.5 rounded-xl transition"
                                             >
-                                                + הוסף שורת עובד/ת
+                                                + הוסף שורה
                                             </button>
                                         </div>
 
-                                        <div className="max-h-72 overflow-auto rounded-2xl border border-slate-300 dark:border-slate-700">
+                                        <div className="overflow-x-auto rounded-2xl border border-slate-300 dark:border-slate-700 max-h-72">
                                             <table className="w-full text-right border-collapse text-xs">
                                                 <tbody>
                                                     {csvPreviewGrid.map((row, rIdx) => (
                                                         <tr
                                                             key={rIdx}
-                                                            className={rIdx === 0 ? 'bg-slate-800 text-white font-extrabold sticky top-0 z-10' : 'bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800'}
+                                                            className={
+                                                                rIdx === 0
+                                                                    ? 'bg-slate-800 text-white sticky top-0 z-10'
+                                                                    : 'bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800'
+                                                            }
                                                         >
                                                             <td className="p-1.5 text-center border-l border-slate-300 dark:border-slate-700 w-9">
-                                                                {rIdx > 0 && (
+                                                                {rIdx > 0 ? (
                                                                     <button
                                                                         type="button"
                                                                         onClick={() => handleRemoveCsvRow(rIdx)}
-                                                                        className="text-rose-500 hover:text-rose-700 font-bold"
-                                                                        title="הסר שורה"
+                                                                        className="text-rose-500 hover:text-rose-700 font-bold text-xs"
+                                                                        title="מחק שורה"
                                                                     >
                                                                         ✕
                                                                     </button>
+                                                                ) : (
+                                                                    <span className="text-[10px] text-slate-400">#</span>
                                                                 )}
                                                             </td>
                                                             {row.map((cell, cIdx) => {
                                                                 const cellColor = csvPreviewColors[rIdx]?.[cIdx] || null;
+                                                                const isPreviewBreak = rIdx > 0 && csvHighlightBreaks && String(cell || '').includes('הפסקה');
                                                                 return (
                                                                     <td key={cIdx} className="p-1 border-l border-slate-200 dark:border-slate-700 min-w-[95px]">
                                                                         <div className="flex items-center gap-1">
-                                                                            {cellColor && (
+                                                                            {cellColor && !isPreviewBreak && (
                                                                                 <span
                                                                                     className="w-3 h-3 rounded-full shrink-0 border border-black/20"
                                                                                     style={{ backgroundColor: cellColor }}
@@ -5294,10 +5419,19 @@
                                                                                 type="text"
                                                                                 value={cell}
                                                                                 onChange={(e) => handleUpdateCsvCell(rIdx, cIdx, e.target.value)}
+                                                                                style={isPreviewBreak ? {
+                                                                                    backgroundColor: '#ffffff',
+                                                                                    color: '#09090b',
+                                                                                    borderColor: '#000000',
+                                                                                    borderWidth: '2px',
+                                                                                    borderStyle: 'solid'
+                                                                                } : undefined}
                                                                                 className={`w-full px-2 py-1 rounded text-xs font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500 ${
                                                                                     rIdx === 0
                                                                                         ? 'bg-slate-700 text-white'
-                                                                                        : 'bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                                                                                        : isPreviewBreak
+                                                                                            ? 'bg-white text-slate-950 font-extrabold'
+                                                                                            : 'bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
                                                                                 }`}
                                                                             />
                                                                         </div>
@@ -5313,21 +5447,21 @@
                                 </div>
 
                                 {/* Modal Footer */}
-                                <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                                <div className="p-4 sm:p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/90 flex flex-wrap items-center justify-between gap-2 shrink-0">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <button
                                             type="button"
                                             onClick={handleExportShiftBoardCsv}
-                                            className="bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-2 rounded-xl transition"
+                                            className="bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-2 rounded-xl transition"
                                         >
-                                            ⬇️ ייצוא ל-CSV
+                                            ⬇️ ייצוא CSV
                                         </button>
                                         <button
                                             type="button"
                                             onClick={handleResetDefaultShiftBoard}
-                                            className="bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-bold px-3 py-2 rounded-xl transition"
+                                            className="bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold px-3 py-2 rounded-xl transition"
                                         >
-                                            🔄 איפוס ללוח ברירת מחדל
+                                            🔄 איפוס לברירת מחדל
                                         </button>
                                     </div>
 
@@ -5335,7 +5469,7 @@
                                         <button
                                             type="button"
                                             onClick={() => setShowCsvModal(false)}
-                                            className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition"
+                                            className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition"
                                         >
                                             ביטול
                                         </button>
@@ -5344,7 +5478,7 @@
                                             onClick={handleApplyCsvToBoard}
                                             className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold px-5 py-2 rounded-xl shadow-sm transition"
                                         >
-                                            {csvModalMode === 'add' ? '✓ הוסף יום ללוח' : '✓ שמור ועדכן לוח'}
+                                            {csvModalMode === 'add' ? '✓ הוסף יום ללוח' : '✓ שמור שינויים בלוח'}
                                         </button>
                                     </div>
                                 </div>
@@ -5356,22 +5490,33 @@
                     {showAdminModal && (
                         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setShowAdminModal(false)}>
                             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-sm p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-                                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-1">🔐 כניסת מנהל</h3>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">הזן סיסמה כדי לערוך מודעות, חוסרים ולוחות שיבוץ</p>
-                                <form onSubmit={handleAdminLogin} className="space-y-3">
-                                    <input
-                                        type="password"
-                                        value={adminPassInput}
-                                        onChange={(e) => setAdminPassInput(e.target.value)}
-                                        placeholder="סיסמת מנהל..."
-                                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
-                                        autoFocus
-                                    />
-                                    {adminError && <p className="text-xs font-bold text-rose-600 dark:text-rose-400">{adminError}</p>}
-                                    <div className="flex items-center justify-end gap-2 pt-2">
+                                <div className="flex items-center justify-between mb-4">
+                                    <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">🔐 כניסת מנהלים</h3>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowAdminModal(false)}
+                                        className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 font-bold"
+                                    >
+                                        ✕
+                                    </button>
+                                </div>
+                                <form onSubmit={handleAdminLogin} className="space-y-4">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">סיסמת ניהול:</label>
+                                        <input
+                                            type="password"
+                                            value={adminPassInput}
+                                            onChange={(e) => setAdminPassInput(e.target.value)}
+                                            placeholder="הזן סיסמה..."
+                                            autoFocus
+                                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                        />
+                                        {adminError && <p className="text-xs text-rose-600 font-bold mt-1.5">{adminError}</p>}
+                                    </div>
+                                    <div className="flex items-center justify-end gap-2">
                                         <button
                                             type="button"
-                                            onClick={() => { setShowAdminModal(false); setAdminError(''); setAdminPassInput(''); }}
+                                            onClick={() => setShowAdminModal(false)}
                                             className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                                         >
                                             ביטול
@@ -5388,43 +5533,42 @@
                         </div>
                     )}
 
-                    {/* Exit Admin Confirmation Modal */}
+                    {/* Exit Admin Confirm Modal */}
                     {showExitConfirmModal && (
                         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setShowExitConfirmModal(false)}>
-                            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-sm p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-                                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-2">יציאה ממצב מנהל?</h3>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">כל השינויים שביצעת נשמרו אוטומטית בענן.</p>
-                                <div className="flex items-center justify-end gap-2">
+                            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-sm p-6 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+                                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">יציאה ממצב ניהול</h3>
+                                <p className="text-sm text-slate-600 dark:text-slate-300">האם לצאת ממצב עריכת מנהל ולחזור לתצוגה רגילה?</p>
+                                <div className="flex items-center justify-end gap-2 pt-2">
                                     <button
                                         type="button"
                                         onClick={() => setShowExitConfirmModal(false)}
                                         className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                                     >
-                                        הישאר במצב מנהל
+                                        ביטול
                                     </button>
                                     <button
                                         type="button"
                                         onClick={() => {
                                             setIsAdmin(false);
                                             setShowExitConfirmModal(false);
-                                            if (viewMode === 'archive') setViewMode('weekly');
                                         }}
                                         className="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-xl transition"
                                     >
-                                        צא ממצב מנהל
+                                        כן, צא ממצב ניהול
                                     </button>
                                 </div>
                             </div>
                         </div>
                     )}
 
-                    {/* Delete Notice Confirmation Modal */}
+                    {/* Delete Notice Confirm Modal */}
                     {deletingNoticeId && (
                         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setDeletingNoticeId(null)}>
-                            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-sm p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-                                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-2">🗑️ מחיקת מודעה לצמיתות</h3>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">האם למחוק מודעה זו לצמיתות? פעולה זו אינה ניתנת לביטול.</p>
-                                <div className="flex items-center justify-end gap-2">
+                            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-sm p-6 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+                                <h3 className="text-lg font-extrabold text-rose-600">🗑️ מחיקת מודעה</h3>
+                                <p className="text-sm text-slate-600 dark:text-slate-300">האם אתה בטוח שברצונך למחוק מודעה זו לצמיתות? פעולה זו אינה הפיכה.</p>
+                                <div className="flex items-center justify-end gap-2 pt-2">
                                     <button
                                         type="button"
                                         onClick={() => setDeletingNoticeId(null)}
@@ -5435,27 +5579,27 @@
                                     <button
                                         type="button"
                                         onClick={confirmDeleteNotice}
-                                        className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-sm transition"
+                                        className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition"
                                     >
-                                        מחק מודעה
+                                        מחק לצמיתות
                                     </button>
                                 </div>
                             </div>
                         </div>
                     )}
 
-                    {/* Create / Edit Notice Form Modal */}
+                    {/* Create / Edit Notice Modal (Admin Only) */}
                     {showFormModal && isAdmin && (
-                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={() => setShowFormModal(false)}>
-                            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-xl p-6 shadow-2xl my-auto" onClick={(e) => e.stopPropagation()}>
+                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setShowFormModal(false)}>
+                            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
                                 <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
                                     <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                                        {editingNotice ? '✏️ עריכת מודעה' : '✨ פרסום מודעה חדשה'}
+                                        {editingNotice ? '✏️ עריכת מודעה' : '➕ פרסום מודעה חדשה'}
                                     </h3>
                                     <button
                                         type="button"
                                         onClick={() => setShowFormModal(false)}
-                                        className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-600 dark:text-slate-300 font-bold flex items-center justify-center"
+                                        className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 font-bold"
                                     >
                                         ✕
                                     </button>
@@ -5469,7 +5613,7 @@
                                             required
                                             value={formData.title}
                                             onChange={(e) => setFormData(prev => ({ ...prev, title: e.target.value }))}
-                                            placeholder="הזן כותרת ברורה..."
+                                            placeholder="הזן כותרת..."
                                             className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2 text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
                                         />
                                     </div>
@@ -5494,13 +5638,13 @@
 
                                         {formData.category === 'מתחמי הגן' && (
                                             <div>
-                                                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">תת-קטגוריה במתחמי הגן</label>
+                                                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">תת-קטגוריה (מתחמי הגן)</label>
                                                 <select
                                                     value={formData.subCategory}
                                                     onChange={(e) => setFormData(prev => ({ ...prev, subCategory: e.target.value }))}
                                                     className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
                                                 >
-                                                    <option value="">ללא שיוך ספציפי</option>
+                                                    <option value="">כללי</option>
                                                     {GARDEN_SUBCATEGORIES.map(sub => (
                                                         <option key={sub} value={sub}>{sub}</option>
                                                     ))}
@@ -5542,29 +5686,40 @@
                                         </div>
 
                                         {showLinkBuilder && (
-                                            <div className="mb-2 p-2.5 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                                                <input
-                                                    type="text"
-                                                    value={linkTextInput}
-                                                    onChange={(e) => setLinkTextInput(e.target.value)}
-                                                    placeholder="טקסט הקישור"
-                                                    className="sm:col-span-5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs"
-                                                />
-                                                <input
-                                                    type="url"
-                                                    dir="ltr"
-                                                    value={linkUrlInput}
-                                                    onChange={(e) => setLinkUrlInput(e.target.value)}
-                                                    placeholder="https://..."
-                                                    className="sm:col-span-5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs"
-                                                />
-                                                <button
-                                                    type="button"
-                                                    onClick={handleInsertLink}
-                                                    className="sm:col-span-2 bg-emerald-600 text-white text-xs font-bold py-1.5 rounded-lg hover:bg-emerald-700"
-                                                >
-                                                    הוסף
-                                                </button>
+                                            <div className="mb-2 p-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 space-y-2">
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                                    <input
+                                                        type="text"
+                                                        value={linkTextInput}
+                                                        onChange={(e) => setLinkTextInput(e.target.value)}
+                                                        placeholder="טקסט הקישור (למשל: לטופס הרשמה)"
+                                                        className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
+                                                    />
+                                                    <input
+                                                        type="url"
+                                                        dir="ltr"
+                                                        value={linkUrlInput}
+                                                        onChange={(e) => setLinkUrlInput(e.target.value)}
+                                                        placeholder="https://..."
+                                                        className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
+                                                    />
+                                                </div>
+                                                <div className="flex items-center justify-end gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowLinkBuilder(false)}
+                                                        className="text-xs font-bold text-slate-500 hover:text-slate-700 px-2 py-1"
+                                                    >
+                                                        ביטול
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleInsertLink}
+                                                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1 rounded-lg"
+                                                    >
+                                                        הוסף קישור
+                                                    </button>
+                                                </div>
                                             </div>
                                         )}
 
