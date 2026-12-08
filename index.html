@@ -491,20 +491,33 @@
             return merged;
         }
 
-        function filterStaffNotInShiftManagers(staffList, shiftManagers) {
+        function normalizePersonNameKey(name) {
+            return String(name || '').trim().replace(/\s+/g, ' ');
+        }
+
+        function isPersonShiftManager(person, shiftManagers) {
+            if (!person) return false;
+            if (isAchmashWord(person.role)) return true;
+
+            const assignments = person.assignments || {};
+            if (Object.values(assignments).some(val => isAchmashWord(val))) {
+                return true;
+            }
+
             const managerNames = new Set(
                 Object.values(shiftManagers || {})
                     .flatMap(val => String(val || '').split(','))
-                    .map(name => name.trim())
+                    .map(normalizePersonNameKey)
                     .filter(Boolean)
             );
+
+            const personKey = normalizePersonNameKey(person.name);
+            return Boolean(personKey && managerNames.has(personKey));
+        }
+
+        function filterStaffNotInShiftManagers(staffList, shiftManagers) {
             return (staffList || [])
-                .filter(person => {
-                    if (isAchmashWord(person.role)) return false;
-                    const hasRegularRole = String(person.role || '').includes('דייל') || String(person.role || '').includes('הדרכה') || String(person.role || '').includes('מדריכ');
-                    if (!hasRegularRole && managerNames.has(String(person.name || '').trim())) return false;
-                    return true;
-                })
+                .filter(person => !isPersonShiftManager(person, shiftManagers))
                 .map(person => ({
                     ...person,
                     assignmentColors: person.assignmentColors || {}
@@ -531,18 +544,6 @@
             ],
             staff: [
                 // צוות דיילים
-                {
-                    id: 'staff-0612-1',
-                    name: 'דבש סדן',
-                    role: 'דיילים',
-                    assignments: {
-                        '09:00': 'מסתובבת', '09:30': 'מסתובבת', '10:00': 'מסתובבת', '10:30': 'מסתובבת',
-                        '11:00': 'מסתובבת', '11:30': 'מסתובבת', '12:00': 'אחמ"שית', '12:30': 'מסתובבת',
-                        '13:00': 'הפסקה', '13:30': 'מסתובבת', '14:00': 'מסתובבת', '14:30': 'מסתובבת',
-                        '15:00': 'מסתובבת', '15:30': 'מסתובבת'
-                    },
-                    assignmentColors: {}
-                },
                 {
                     id: 'staff-0612-2',
                     name: 'לירון לביד',
@@ -628,18 +629,6 @@
                     assignmentColors: {}
                 },
                 // צוות הדרכה (מדריכים)
-                {
-                    id: 'staff-0612-9',
-                    name: 'איתי מרדר',
-                    role: 'הדרכה',
-                    assignments: {
-                        '09:00': 'מסתובב', '09:30': 'מסתובב', '10:00': 'כרומטוגרפיה', '10:30': 'כרומטוגרפיה',
-                        '11:00': 'הפסקה', '11:30': 'כרומטוגרפיה', '12:00': 'אחמ"ש', '12:30': 'אופס טעינו',
-                        '13:00': 'מודיעין עילית', '13:30': 'מודיעין עילית', '14:00': 'מסתובב', '14:30': 'מסתובב',
-                        '15:00': 'מסתובב', '15:30': 'מסתובב'
-                    },
-                    assignmentColors: {}
-                },
                 {
                     id: 'staff-0612-10',
                     name: 'תומר גולן',
@@ -1749,19 +1738,21 @@
 
             const stationGroups = useMemo(() => {
                 const map = new Map();
-                (shiftBoard.staff || []).forEach(person => {
-                    const rawCurr = person.assignments?.[currentSlot] || 'מסתובב';
-                    const currHex = person.assignmentColors?.[currentSlot] || null;
-                    const groupName = normalizeStationGroup(rawCurr);
-                    const nextVal = nextSlot ? (person.assignments?.[nextSlot] || 'מסתובב') : null;
-                    if (!map.has(groupName)) map.set(groupName, []);
-                    map.get(groupName).push({
-                        ...person,
-                        rawCurr,
-                        currHex,
-                        nextVal
+                (shiftBoard.staff || [])
+                    .filter(person => !isPersonShiftManager(person, shiftBoard.shiftManagers))
+                    .forEach(person => {
+                        const rawCurr = person.assignments?.[currentSlot] || 'מסתובב';
+                        const currHex = person.assignmentColors?.[currentSlot] || null;
+                        const groupName = normalizeStationGroup(rawCurr);
+                        const nextVal = nextSlot ? (person.assignments?.[nextSlot] || 'מסתובב') : null;
+                        if (!map.has(groupName)) map.set(groupName, []);
+                        map.get(groupName).push({
+                            ...person,
+                            rawCurr,
+                            currHex,
+                            nextVal
+                        });
                     });
-                });
 
                 const priorityOrder = [
                     'אחמ"ש', 'אחמ"שית',
@@ -1987,7 +1978,7 @@
             const currentIdx = getCurrentHalfHourIndex(timeSlots);
             const currentSlot = timeSlots[currentIdx] || timeSlots[0];
             const nextSlot = currentIdx + 1 < timeSlots.length ? timeSlots[currentIdx + 1] : null;
-            const staff = shiftBoard.staff || [];
+            const staff = (shiftBoard.staff || []).filter(person => !isPersonShiftManager(person, shiftBoard.shiftManagers));
 
             return (
                 <div
@@ -3449,9 +3440,14 @@
             const activeSlot = timeSlots[safeSlotIdx] || timeSlots[0];
             const nextSlot = safeSlotIdx + 1 < timeSlots.length ? timeSlots[safeSlotIdx + 1] : null;
 
+            const regularActiveStaff = useMemo(
+                () => (activeShiftBoard.staff || []).filter(person => !isPersonShiftManager(person, activeShiftBoard.shiftManagers)),
+                [activeShiftBoard]
+            );
+
             const groupedStationsForActiveSlot = useMemo(() => {
                 const map = new Map();
-                (activeShiftBoard.staff || []).forEach(person => {
+                regularActiveStaff.forEach(person => {
                     const rawCurr = person.assignments?.[activeSlot] || 'מסתובב';
                     const currHex = person.assignmentColors?.[activeSlot] || null;
                     const groupName = normalizeStationGroup(rawCurr);
@@ -3465,12 +3461,12 @@
                     });
                 });
                 return Array.from(map.entries());
-            }, [activeShiftBoard, activeSlot, nextSlot]);
+            }, [regularActiveStaff, activeSlot, nextSlot]);
 
             return (
-                <div className="flex flex-col min-h-screen">
-                    {/* Top Navbar */}
-                    <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 shadow-sm no-print transition-colors">
+                <div className="min-h-screen flex flex-col">
+                    {/* Top Header */}
+                    <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 no-print transition-colors">
                         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
                             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                                 <div className="min-w-0">
@@ -4254,7 +4250,7 @@
                                                         ) : (
                                                             <div className="space-y-4">
                                                                 {['דיילים', 'הדרכה'].map(roleGroup => {
-                                                                    const members = (activeShiftBoard.staff || []).filter(p => p.role === roleGroup);
+                                                                    const members = regularActiveStaff.filter(p => p.role === roleGroup);
                                                                     if (members.length === 0) return null;
                                                                     return (
                                                                         <div key={roleGroup}>
@@ -4407,8 +4403,8 @@
                                                         </tr>
                                                     </thead>
                                                     <tbody>
-                                                        {(activeShiftBoard.staff || []).map((person, rIdx) => {
-                                                            const prevPerson = rIdx > 0 ? activeShiftBoard.staff[rIdx - 1] : null;
+                                                        {regularActiveStaff.map((person, rIdx) => {
+                                                            const prevPerson = rIdx > 0 ? regularActiveStaff[rIdx - 1] : null;
                                                             const isRoleDivider = prevPerson && prevPerson.role !== person.role;
                                                             const rowBg = rIdx % 2 === 0
                                                                 ? 'bg-white dark:bg-slate-900'
