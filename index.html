@@ -524,6 +524,67 @@
                 }));
         }
 
+        function getRoleSortOrder(role) {
+            const clean = String(role || '').trim();
+            if (clean === 'דיילים' || clean.includes('דייל')) return 0;
+            if (clean === 'הדרכה' || clean.includes('מדריכ')) return 1;
+            return 2;
+        }
+
+        function getStaffBreakSortMetrics(person, timeSlots) {
+            const slots = Array.isArray(timeSlots) && timeSlots.length > 0
+                ? timeSlots
+                : DEFAULT_SHIFT_BOARD.timeSlots;
+            const assignments = person?.assignments || {};
+            const breakIndices = [];
+
+            slots.forEach((slot, idx) => {
+                const val = String(assignments[slot] || '').trim();
+                if (val.includes('הפסקה')) {
+                    breakIndices.push(idx);
+                }
+            });
+
+            if (breakIndices.length === 0) {
+                return {
+                    firstBreakIdx: Number.POSITIVE_INFINITY,
+                    lastBreakIdx: Number.POSITIVE_INFINITY
+                };
+            }
+
+            return {
+                firstBreakIdx: breakIndices[0],
+                lastBreakIdx: breakIndices[breakIndices.length - 1]
+            };
+        }
+
+        function sortStaffByBreakOrder(staffList, timeSlots) {
+            if (!Array.isArray(staffList)) return [];
+            return staffList
+                .map((person, originalIndex) => ({
+                    person,
+                    originalIndex,
+                    roleOrder: getRoleSortOrder(person?.role),
+                    metrics: getStaffBreakSortMetrics(person, timeSlots)
+                }))
+                .sort((a, b) => {
+                    // שמירה על הפרדה מלאה בין דיילים למדריכים
+                    if (a.roleOrder !== b.roleOrder) {
+                        return a.roleOrder - b.roleOrder;
+                    }
+                    // מיון לפי שעת ההפסקה הראשונה (מהמוקדמת למאוחרת) כך שמי שבהפסקה באותו זמן מופיעים ברצף
+                    if (a.metrics.firstBreakIdx !== b.metrics.firstBreakIdx) {
+                        return a.metrics.firstBreakIdx - b.metrics.firstBreakIdx;
+                    }
+                    // קיבוץ עובדים בעלי משך הפסקה זהה באותו זמן
+                    if (a.metrics.lastBreakIdx !== b.metrics.lastBreakIdx) {
+                        return a.metrics.lastBreakIdx - b.metrics.lastBreakIdx;
+                    }
+                    return a.originalIndex - b.originalIndex;
+                })
+                .map(item => item.person);
+        }
+
         const DEFAULT_SHIFT_BOARD = {
             id: DEFAULT_DAY_ID,
             date: '2026-12-06',
@@ -795,6 +856,7 @@
                     }
                     const id = day.id || `day-${idx}-${Date.now()}`;
                     const shiftManagers = inferShiftManagersFromStaff(day.staff, day.shiftManagers);
+                    const daySlots = Array.isArray(day.timeSlots) && day.timeSlots.length > 0 ? day.timeSlots : DEFAULT_SHIFT_BOARD.timeSlots;
                     return {
                         ...day,
                         id,
@@ -802,8 +864,11 @@
                         label: day.label || extractDayLabelFromTitle(day.title, day.date),
                         highlightBreaks: day.highlightBreaks !== false,
                         shiftManagers,
-                        timeSlots: Array.isArray(day.timeSlots) && day.timeSlots.length > 0 ? day.timeSlots : DEFAULT_SHIFT_BOARD.timeSlots,
-                        staff: filterStaffNotInShiftManagers(day.staff, shiftManagers)
+                        timeSlots: daySlots,
+                        staff: sortStaffByBreakOrder(
+                            filterStaffNotInShiftManagers(day.staff, shiftManagers),
+                            daySlots
+                        )
                     };
                 });
                 const validActiveId = normalizedDays.some(d => d.id === raw.activeDayId)
@@ -822,6 +887,7 @@
                     return DEFAULT_SCHEDULE_DATA;
                 }
                 const shiftManagers = inferShiftManagersFromStaff(raw.staff, raw.shiftManagers);
+                const singleDaySlots = Array.isArray(raw.timeSlots) && raw.timeSlots.length > 0 ? raw.timeSlots : DEFAULT_SHIFT_BOARD.timeSlots;
                 const singleDay = {
                     ...raw,
                     id: raw.id || DEFAULT_DAY_ID,
@@ -829,7 +895,10 @@
                     label: raw.label || extractDayLabelFromTitle(raw.title, raw.date || '2026-12-06'),
                     highlightBreaks: raw.highlightBreaks !== false,
                     shiftManagers,
-                    staff: filterStaffNotInShiftManagers(raw.staff, shiftManagers)
+                    staff: sortStaffByBreakOrder(
+                        filterStaffNotInShiftManagers(raw.staff, shiftManagers),
+                        singleDaySlots
+                    )
                 };
                 return {
                     revision: raw.revision || 5,
@@ -1270,7 +1339,10 @@
             }
 
             const finalShiftManagers = inferShiftManagersFromStaff(staff, shiftManagers);
-            const cleanedStaff = filterStaffNotInShiftManagers(staff, finalShiftManagers);
+            const cleanedStaff = sortStaffByBreakOrder(
+                filterStaffNotInShiftManagers(staff, finalShiftManagers),
+                timeSlots
+            );
 
             if (cleanedStaff.length === 0 && !Object.values(finalShiftManagers).some(Boolean)) return null;
 
@@ -2032,7 +2104,10 @@
             const currentIdx = getCurrentHalfHourIndex(timeSlots);
             const currentSlot = timeSlots[currentIdx] || timeSlots[0];
             const nextSlot = currentIdx + 1 < timeSlots.length ? timeSlots[currentIdx + 1] : null;
-            const staff = (shiftBoard.staff || []).filter(person => !isPersonShiftManager(person, shiftBoard.shiftManagers));
+            const staff = sortStaffByBreakOrder(
+                (shiftBoard.staff || []).filter(person => !isPersonShiftManager(person, shiftBoard.shiftManagers)),
+                timeSlots
+            );
 
             return (
                 <div
@@ -3502,8 +3577,11 @@
             const nextSlot = safeSlotIdx + 1 < timeSlots.length ? timeSlots[safeSlotIdx + 1] : null;
 
             const regularActiveStaff = useMemo(
-                () => (activeShiftBoard.staff || []).filter(person => !isPersonShiftManager(person, activeShiftBoard.shiftManagers)),
-                [activeShiftBoard]
+                () => sortStaffByBreakOrder(
+                    (activeShiftBoard.staff || []).filter(person => !isPersonShiftManager(person, activeShiftBoard.shiftManagers)),
+                    timeSlots
+                ),
+                [activeShiftBoard, timeSlots]
             );
 
             const groupedStationsForActiveSlot = useMemo(() => {
@@ -4914,7 +4992,7 @@
                                     <span>תצוגת טלוויזיה (מתאים למסך אופקי)</span>
                                 </button>
                                 <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 select-all">
-                                    גרסה 1.65
+                                    גרסה 1.66
                                 </span>
                             </div>
                         </div>
