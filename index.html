@@ -978,9 +978,11 @@
 
             // שלב 3: קריאת שורות העובדים, שורות חלוקה פנימיות ואחמ"שים
             const staff = [];
+            const staffByName = new Map();
             const detectedManagers = { ...EMPTY_SHIFT_MANAGERS, ...(existingShiftManagers || {}) };
             const parsedManagersFromGrid = {};
             let currentSectionRole = 'דיילים';
+            let activeTimeColIndices = [...bestTimeColIndices];
 
             for (let r = bestHeaderRowIdx + 1; r < grid.length; r++) {
                 const row = grid[r] || [];
@@ -989,11 +991,22 @@
 
                 if (name === 'שם' || name === 'שם העובד/ת') continue;
 
-                // דילוג על שורות כותרת שעות חוזרות בתוך הטבלה
-                const slotMatchesCount = bestTimeColIndices.filter(cIdx => extractTimeSlotFromCell(row[cIdx]) !== null).length;
-                if (slotMatchesCount >= Math.max(2, Math.floor(bestTimeColIndices.length / 2))) continue;
+                // זיהוי שורות כותרת שעות חוזרות בתוך הטבלה ועדכון מיפוי העמודות בהתאם
+                const rowSlotToCol = new Map();
+                row.forEach((cell, cIdx) => {
+                    const slot = extractTimeSlotFromCell(cell);
+                    if (slot && !rowSlotToCol.has(slot)) {
+                        rowSlotToCol.set(slot, cIdx);
+                    }
+                });
+                if (rowSlotToCol.size >= Math.max(2, Math.floor(bestTimeColIndices.length / 2))) {
+                    activeTimeColIndices = bestExtractedSlots.map((slot, idx) =>
+                        rowSlotToCol.has(slot) ? rowSlotToCol.get(slot) : bestTimeColIndices[idx]
+                    );
+                    continue;
+                }
 
-                const nonEmptyAssignments = bestTimeColIndices.filter(cIdx => String(row[cIdx] || '').trim() !== '').length;
+                const nonEmptyAssignments = activeTimeColIndices.filter(cIdx => String(row[cIdx] || '').trim() !== '').length;
 
                 // זיהוי שורת כותרת פנימית כגון "הדרכה", "מדריכים" או "דיילים"
                 if (nonEmptyAssignments === 0 && (name.includes('הדרכ') || name.includes('מדריכ') || name.includes('דייל'))) {
@@ -1003,7 +1016,7 @@
 
                 // זיהוי שורות אחמ"שים מתוך הטבלה והעברתם לסרגל העליון
                 if (name.includes('אחמ"ש') || name.includes('אחמ״ש')) {
-                    const firstVal = bestTimeColIndices.map(cIdx => String(row[cIdx] || '').trim()).find(Boolean) || '';
+                    const firstVal = activeTimeColIndices.map(cIdx => String(row[cIdx] || '').trim()).find(Boolean) || '';
                     if (firstVal) {
                         if ((name.includes('הדרכ') || name.includes('מדריכ')) && !parsedManagersFromGrid.guideManager) parsedManagersFromGrid.guideManager = firstVal;
                         else if (name.includes('דייל') && !parsedManagersFromGrid.stewardManager) parsedManagersFromGrid.stewardManager = firstVal;
@@ -1013,7 +1026,7 @@
                 }
 
                 // זיהוי אוטומטי של אחמ"ש מתוך שורת עובד רגילה כאשר בחלק מהשעות מופיע תפקיד אחמ"ש
-                const managerCellVal = bestTimeColIndices
+                const managerCellVal = activeTimeColIndices
                     .map(cIdx => String(row[cIdx] || '').trim())
                     .find(v => v.includes('אחמ"ש') || v.includes('אחמ״ש')) || '';
 
@@ -1032,23 +1045,42 @@
                     }
                 }
 
+                if (staffByName.has(name)) {
+                    const existingPerson = staffByName.get(name);
+                    bestExtractedSlots.forEach((slot, idx) => {
+                        const cIdx = activeTimeColIndices[idx];
+                        const cellVal = String(row[cIdx] || '').trim();
+                        if (cellVal) {
+                            existingPerson.assignments[slot] = cellVal;
+                            const hex = colorGrid?.[r]?.[cIdx] || null;
+                            if (hex) existingPerson.assignmentColors[slot] = hex;
+                        }
+                    });
+                    if (nonEmptyAssignments > 0 && role === 'הדרכה') {
+                        existingPerson.role = 'הדרכה';
+                    }
+                    continue;
+                }
+
                 const assignments = {};
                 const assignmentColors = {};
                 bestExtractedSlots.forEach((slot, idx) => {
-                    const cIdx = bestTimeColIndices[idx];
+                    const cIdx = activeTimeColIndices[idx];
                     const cellVal = String(row[cIdx] || '').trim();
                     assignments[slot] = cellVal || 'מסתובב';
                     const hex = colorGrid?.[r]?.[cIdx] || null;
                     if (hex) assignmentColors[slot] = hex;
                 });
 
-                staff.push({
+                const personObj = {
                     id: `staff-${r}-${Date.now()}`,
                     name,
                     role,
                     assignments,
                     assignmentColors
-                });
+                };
+                staff.push(personObj);
+                staffByName.set(name, personObj);
             }
 
             if (staff.length === 0) {
@@ -3293,15 +3325,33 @@
                         const colorSheets = {};
                         wb.SheetNames.forEach(name => {
                             const ws = wb.Sheets[name];
-                            const rows = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+                            const baseRange = ws['!ref']
+                                ? window.XLSX.utils.decode_range(ws['!ref'])
+                                : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
+                            const fullRange = {
+                                s: { r: 0, c: 0 },
+                                e: { r: Math.max(0, baseRange.e.r), c: Math.max(0, baseRange.e.c) }
+                            };
+                            const rows = window.XLSX.utils.sheet_to_json(ws, {
+                                header: 1,
+                                defval: '',
+                                raw: false,
+                                range: fullRange
+                            });
                             const colCount = rows.reduce((m, r) => Math.max(m, r.length), 0);
-                            const normalizedRows = rows.map(r => {
+                            const hiddenRows = ws['!rows'] || [];
+                            const hiddenCols = ws['!cols'] || [];
+                            const normalizedRows = rows.map((r, rIdx) => {
+                                if (hiddenRows[rIdx]?.hidden) {
+                                    return new Array(colCount).fill('');
+                                }
                                 const padded = [...r];
                                 while (padded.length < colCount) padded.push('');
-                                return padded.map(v => String(v ?? '').trim());
+                                return padded.map((v, cIdx) => (hiddenCols[cIdx]?.hidden ? '' : String(v ?? '').trim()));
                             });
                             const colors = normalizedRows.map((r, rIdx) =>
                                 r.map((_, cIdx) => {
+                                    if (hiddenRows[rIdx]?.hidden || hiddenCols[cIdx]?.hidden) return null;
                                     const addr = window.XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
                                     const fallbackStyle = ws['!rows']?.[rIdx]?.s || ws['!cols']?.[cIdx]?.s || null;
                                     return extractCellHexColor(ws[addr], wb, fallbackStyle);
@@ -3310,16 +3360,19 @@
                             (ws['!merges'] || []).forEach(merge => {
                                 const r1 = merge.s.r, c1 = merge.s.c;
                                 const r2 = merge.e.r, c2 = merge.e.c;
+                                if (hiddenRows[r1]?.hidden || hiddenCols[c1]?.hidden) return;
                                 const topVal = normalizedRows[r1]?.[c1] || '';
                                 const topColor = colors[r1]?.[c1] || null;
                                 if (c1 === 0 && c2 > 1) {
                                     for (let r = r1; r <= r2; r++) {
-                                        if (normalizedRows[r]) normalizedRows[r][0] = topVal;
+                                        if (!hiddenRows[r]?.hidden && normalizedRows[r]) normalizedRows[r][0] = topVal;
                                     }
                                     return;
                                 }
                                 for (let r = r1; r <= r2; r++) {
+                                    if (hiddenRows[r]?.hidden) continue;
                                     for (let c = c1; c <= c2; c++) {
+                                        if (hiddenCols[c]?.hidden) continue;
                                         if (normalizedRows[r] && normalizedRows[r][c] === '' && topVal !== '') {
                                             normalizedRows[r][c] = topVal;
                                         }
@@ -3436,9 +3489,18 @@
             // בדיקה אוטומטית והתראה אם עובד/ת שובצו ליותר מחצי שעה הפסקה בלו"ז
             const csvLongBreakWarnings = useMemo(() => {
                 if (!Array.isArray(csvPreviewGrid) || csvPreviewGrid.length < 2) return [];
-                const header = csvPreviewGrid[0] || [];
+                let headerIdx = 0;
+                let maxSlots = -1;
+                csvPreviewGrid.forEach((row, idx) => {
+                    const count = (row || []).filter(cell => extractTimeSlotFromCell(cell) !== null).length;
+                    if (count > maxSlots) {
+                        maxSlots = count;
+                        headerIdx = idx;
+                    }
+                });
+                const header = csvPreviewGrid[headerIdx] || [];
                 const warnings = [];
-                for (let r = 1; r < csvPreviewGrid.length; r++) {
+                for (let r = headerIdx + 1; r < csvPreviewGrid.length; r++) {
                     const row = csvPreviewGrid[r] || [];
                     const name = String(row[0] || '').trim();
                     if (!name) continue;
