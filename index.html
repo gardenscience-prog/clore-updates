@@ -653,10 +653,20 @@
         // ממיר שעה (למשל "09:30") למספר דקות מתחילת היום לצורך השוואת זמנים
         function parseSlotMinutes(slotStr) {
             if (!slotStr) return null;
-            const startPart = String(slotStr).split('-')[0].trim();
+            const startPart = String(slotStr).split(/[-–—]/)[0].trim();
             const match = startPart.match(/^(\d{1,2})[:.](\d{2})$/);
             if (!match) return null;
             return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
+        }
+
+        // משווה בין שני תאריכים בפורמטים שונים (ISO או יום/חודש)
+        function isSameCalendarDate(dateA, dateB) {
+            if (!dateA || !dateB) return false;
+            if (String(dateA).trim() === String(dateB).trim()) return true;
+            const pa = parseShortageDate(dateA);
+            const pb = parseShortageDate(dateB);
+            if (!pa || !pb) return false;
+            return pa.getFullYear() === pb.getFullYear() && pa.getMonth() === pb.getMonth() && pa.getDate() === pb.getDate();
         }
 
         // מציג משבצת זמן כטווח מלא של חצי שעה (למשל "09:00" הופך ל-"09:00-09:30")
@@ -678,37 +688,55 @@
         function getCurrentHalfHourIndex(timeSlots, now = new Date()) {
             const slots = Array.isArray(timeSlots) && timeSlots.length > 0 ? timeSlots : DEFAULT_TIME_SLOTS;
             const nowMins = now.getHours() * 60 + now.getMinutes();
-            let chosenIdx = 0;
             for (let i = 0; i < slots.length; i++) {
-                const sMins = parseSlotMinutes(slots[i]);
-                if (sMins !== null && nowMins >= sMins) {
-                    chosenIdx = i;
+                const startMins = parseSlotMinutes(slots[i]);
+                if (startMins === null) continue;
+                const parts = String(slots[i]).split(/[-–—]/);
+                let endMins = parts[1] ? parseSlotMinutes(parts[1]) : startMins + 30;
+                if (endMins === null) endMins = startMins + 30;
+                if (endMins <= startMins) endMins += 24 * 60;
+                const adjNow = endMins > 24 * 60 && nowMins < startMins && nowMins < 6 * 60 ? nowMins + 24 * 60 : nowMins;
+                if (adjNow >= startMins && adjNow < endMins) {
+                    return i;
                 }
             }
-            return chosenIdx;
+            const firstMins = parseSlotMinutes(slots[0]);
+            if (firstMins !== null && nowMins < firstMins) return 0;
+            return Math.max(0, slots.length - 1);
         }
 
-        // בודק האם השעה הנוכחית נמצאת בתוך טווח שעות הפעילות של המשמרת
-        function isCurrentlyShiftHour(timeSlots, now = new Date()) {
+        // בודק האם השעה הנוכחית נמצאת בתוך טווח שעות הפעילות של המשמרת (כולל חלון התארגנות לפני תחילת המשמרת)
+        function isCurrentlyShiftHour(timeSlots, now = new Date(), preShiftBufferMins = 45) {
             const slots = Array.isArray(timeSlots) && timeSlots.length > 0 ? timeSlots : DEFAULT_TIME_SLOTS;
             const firstMins = parseSlotMinutes(slots[0]);
             const lastSlot = slots[slots.length - 1];
-            const lastParts = String(lastSlot || '').split('-');
+            const lastParts = String(lastSlot || '').split(/[-–—]/);
             const lastStartMins = parseSlotMinutes(lastParts[0]);
-            const lastEndMins = lastParts[1] ? parseSlotMinutes(lastParts[1]) : (lastStartMins !== null ? lastStartMins + 30 : null);
+            let lastEndMins = lastParts[1] ? parseSlotMinutes(lastParts[1]) : (lastStartMins !== null ? lastStartMins + 30 : null);
             if (firstMins === null || lastEndMins === null) return true;
-            const nowMins = now.getHours() * 60 + now.getMinutes();
-            return nowMins >= firstMins && nowMins < lastEndMins;
+            if (lastEndMins <= firstMins) {
+                lastEndMins += 24 * 60;
+            }
+            let nowMins = now.getHours() * 60 + now.getMinutes();
+            if (lastEndMins > 24 * 60 && nowMins < firstMins && nowMins < 6 * 60) {
+                nowMins += 24 * 60;
+            }
+            const effectiveStart = Math.max(0, firstMins - Math.max(0, Number(preShiftBufferMins) || 0));
+            return nowMins >= effectiveStart && nowMins < lastEndMins;
         }
 
         // קובע האם מסך ה-TV צריך לעבור למצב לילה (כהה) מחוץ לשעות הפעילות (לפני 08:00 או אחרי סיום המשמרת)
         function shouldTvBeDarkMode(timeSlots, now = new Date()) {
-            if (isCurrentlyShiftHour(timeSlots, now)) return false;
+            if (isCurrentlyShiftHour(timeSlots, now, 45)) return false;
             const slots = Array.isArray(timeSlots) && timeSlots.length > 0 ? timeSlots : DEFAULT_TIME_SLOTS;
+            const firstMins = parseSlotMinutes(slots[0]);
             const lastSlot = slots[slots.length - 1];
-            const lastParts = String(lastSlot || '').split('-');
+            const lastParts = String(lastSlot || '').split(/[-–—]/);
             const lastStartMins = parseSlotMinutes(lastParts[0]);
-            const lastEndMins = lastParts[1] ? parseSlotMinutes(lastParts[1]) : (lastStartMins !== null ? lastStartMins + 30 : 17 * 60);
+            let lastEndMins = lastParts[1] ? parseSlotMinutes(lastParts[1]) : (lastStartMins !== null ? lastStartMins + 30 : 17 * 60);
+            if (firstMins !== null && lastEndMins !== null && lastEndMins <= firstMins) {
+                lastEndMins += 24 * 60;
+            }
             const nowMins = now.getHours() * 60 + now.getMinutes();
             return now.getHours() < 8 || nowMins >= (lastEndMins ?? 17 * 60);
         }
@@ -2229,13 +2257,18 @@
                     const saved = safeStorageGet('garden_shift_board');
                     const parsed = saved ? normalizeScheduleData(JSON.parse(saved)) : DEFAULT_SCHEDULE_DATA;
                     const todayIso = getTodayIsoString();
-                    const todayDay = parsed.days.find(d => d.date === todayIso);
-                    return todayDay ? todayDay.id : parsed.activeDayId;
+                    const todayDays = parsed.days.filter(d => isSameCalendarDate(d.date, todayIso));
+                    if (todayDays.length > 0) {
+                        const activeNow = todayDays.find(d => isCurrentlyShiftHour(d.timeSlots, new Date(), 45));
+                        return activeNow ? activeNow.id : todayDays[0].id;
+                    }
+                    return parsed.activeDayId;
                 } catch (e) {
                     return DEFAULT_DAY_ID;
                 }
             });
             const [confirmDeleteDayId, setConfirmDeleteDayId] = useState(null);
+            const [tvForceShowSchedule, setTvForceShowSchedule] = useState(false);
 
             // חישוב המשמרת הפעילה מתוך רשימת הימים והמשמרות
             const activeShiftBoard = useMemo(() => {
@@ -2644,18 +2677,32 @@
             const todayTvShifts = useMemo(() => {
                 const days = scheduleData.days || [DEFAULT_SHIFT_BOARD];
                 const todayIso = getTodayIsoString();
-                const matchingToday = days.filter(d => d.date === todayIso);
-                if (matchingToday.length > 0) return matchingToday;
+                const checkDate = new Date(nowMinuteBucket * 60000);
+                const matchingToday = days.filter(d => isSameCalendarDate(d.date, todayIso));
+                if (matchingToday.length > 0) {
+                    const hasActiveToday = matchingToday.some(d =>
+                        isCurrentlyShiftHour(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, checkDate, 45)
+                    );
+                    if (!hasActiveToday && activeShiftBoard && isCurrentlyShiftHour(activeShiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, checkDate, 45)) {
+                        return [activeShiftBoard];
+                    }
+                    return matchingToday;
+                }
                 return [activeShiftBoard];
-            }, [scheduleData, activeShiftBoard]);
+            }, [scheduleData, activeShiftBoard, nowMinuteBucket]);
 
             // בחירת המשמרת הפעילה כרגע לפי השעה ביום (עובר אוטומטית ממשמרת בוקר לערב)
             const activeTvShifts = useMemo(() => {
                 const checkDate = new Date(nowMinuteBucket * 60000);
-                const currentlyRunning = todayTvShifts.filter(d =>
-                    isCurrentlyShiftHour(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, checkDate)
+                const strictlyRunning = todayTvShifts.filter(d =>
+                    isCurrentlyShiftHour(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, checkDate, 0)
                 );
-                if (currentlyRunning.length > 0) return currentlyRunning;
+                if (strictlyRunning.length > 0) return strictlyRunning;
+
+                const preShiftRunning = todayTvShifts.filter(d =>
+                    isCurrentlyShiftHour(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, checkDate, 45)
+                );
+                if (preShiftRunning.length > 0) return preShiftRunning;
 
                 const nowMins = checkDate.getHours() * 60 + checkDate.getMinutes();
                 const upcoming = todayTvShifts.find(d => {
@@ -2673,6 +2720,7 @@
             useEffect(() => {
                 const handleKeyDown = (e) => {
                     if (e.key === 'Escape' && viewMode === 'tv') {
+                        setTvForceShowSchedule(false);
                         setViewMode('weekly');
                     }
                 };
@@ -2682,14 +2730,16 @@
 
             // בדיקה האם יש כרגע משמרת פעילה והאם להפעיל מצב כהה במסך ה-TV
             const isTvShiftActive = useMemo(() => {
+                if (tvForceShowSchedule) return true;
                 const checkDate = new Date(nowMinuteBucket * 60000);
-                return todayTvShifts.some(d => isCurrentlyShiftHour(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, checkDate));
-            }, [todayTvShifts, nowMinuteBucket]);
+                return todayTvShifts.some(d => isCurrentlyShiftHour(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, checkDate, 45));
+            }, [todayTvShifts, nowMinuteBucket, tvForceShowSchedule]);
 
             const isTvDarkMode = useMemo(() => {
+                if (tvForceShowSchedule) return false;
                 const checkDate = new Date(nowMinuteBucket * 60000);
                 return todayTvShifts.every(d => shouldTvBeDarkMode(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, checkDate));
-            }, [todayTvShifts, nowMinuteBucket]);
+            }, [todayTvShifts, nowMinuteBucket, tvForceShowSchedule]);
 
             // סינון המודעות שמיועדות להצגה במסך הטלוויזיה (מהשבוע האחרון או נעוצות בתוקף)
             const tvNotices = useMemo(() => {
@@ -3643,146 +3693,224 @@
                 <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors">
                     {/* סרגל ניווט עליון קבוע (כותרת, חיווי ענן, מצב לילה, מעבר למסך TV והתחברות מנהל) */}
                     <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 shadow-2xs no-print transition-colors">
-                        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-                            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center text-xl shadow-sm shrink-0">
+                                    🔬
+                                </div>
                                 <div className="min-w-0">
                                     <div className="flex items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => setViewMode('weekly')}
-                                            className="text-right focus:outline-none hover:opacity-80 transition"
+                                        <h1 className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white truncate">
+                                            עדכוני גן המדע
+                                        </h1>
+                                        <span
+                                            title={isCloudConnected ? 'מסונכרן בזמן אמת לענן' : 'מצב שמירה מקומי'}
+                                            className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                                                isCloudConnected
+                                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                                            }`}
                                         >
-                                            <h1 className="text-sm sm:text-lg font-bold text-slate-900 dark:text-white whitespace-nowrap">עדכוני גן המדע</h1>
-                                        </button>
-                                        {isCloudConnected && (
-                                            <span
-                                                className="bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800"
-                                                title="מחובר לענן ומסונכרן בזמן אמת"
-                                            >
-                                                ☁️ מסונכרן
-                                            </span>
-                                        )}
+                                            <span className={`w-1.5 h-1.5 rounded-full ${isCloudConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
+                                            <span className="hidden sm:inline">{isCloudConnected ? 'מסונכרן' : 'מקומי'}</span>
+                                        </span>
                                     </div>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">
+                                        לוח הודעות, חוסרים ושיבוץ משמרות לצוות ההדרכה והדיילים
+                                    </p>
                                 </div>
                             </div>
 
                             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                                {/* כפתור החלפה בין מצב יום למצב לילה */}
                                 <button
                                     type="button"
-                                    onClick={() => setDarkMode(prev => !prev)}
+                                    onClick={() => setDarkMode(!darkMode)}
                                     title={darkMode ? 'מעבר למצב יום' : 'מעבר למצב לילה'}
-                                    className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold transition"
+                                    className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm transition"
                                 >
                                     {darkMode ? '☀️' : '🌙'}
                                 </button>
 
-                                {/* כפתור מעבר לתצוגת מסך מלא לטלוויזיה */}
                                 <button
                                     type="button"
-                                    onClick={() => setViewMode('tv')}
-                                    className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold px-3 py-2 rounded-xl transition shadow-sm flex items-center gap-1.5"
-                                    title="תצוגת מסך מלא לטלוויזיה"
+                                    onClick={() => {
+                                        setTvForceShowSchedule(false);
+                                        setViewMode('tv');
+                                    }}
+                                    className="bg-teal-600 hover:bg-teal-700 text-white px-3 py-2 rounded-xl text-xs font-extrabold transition shadow-2xs flex items-center gap-1.5"
                                 >
                                     <span>📺</span>
-                                    <span className="hidden sm:inline">מסך TV</span>
+                                    <span className="hidden sm:inline">מסך טלוויזיה</span>
                                 </button>
 
-                                {/* כפתור כניסה או יציאה ממצב עריכת מנהל */}
                                 {isAdmin ? (
                                     <button
                                         type="button"
                                         onClick={() => setShowExitConfirmModal(true)}
-                                        className="bg-purple-100 dark:bg-purple-950/80 hover:bg-purple-200 dark:hover:bg-purple-900/70 text-purple-800 dark:text-purple-200 border border-purple-300 dark:border-purple-800 text-xs font-bold px-3 py-2 rounded-xl transition flex items-center gap-1"
+                                        className="bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-200 border border-purple-300 dark:border-purple-700 px-3 py-2 rounded-xl text-xs font-extrabold transition"
                                     >
-                                        <span>🔓</span>
-                                        <span>מצב מנהל</span>
+                                        🔓 מצב מנהל
                                     </button>
                                 ) : (
                                     <button
                                         type="button"
                                         onClick={() => setShowAdminModal(true)}
-                                        className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold px-3 py-2 rounded-xl transition flex items-center gap-1"
+                                        className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 py-2 rounded-xl text-xs font-bold transition"
                                     >
-                                        <span>🔐</span>
-                                        <span className="hidden sm:inline">ניהול</span>
+                                        🔐 ניהול
                                     </button>
                                 )}
                             </div>
                         </div>
                     </header>
 
-                    <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-                        {/* סרגל לשוניות הניווט הראשיות (מודעות מהשבוע האחרון, כל המודעות, שיבוץ למשמרת, ארכיון) */}
-                        {viewMode !== 'tv' && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm mb-6 no-print transition-colors">
-                                <div className="flex flex-wrap items-center gap-2">
+                    {/* אזור התוכן הראשי */}
+                    <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+                        {/* סרגל לשוניות ראשי וכפתור הוספת מודעה */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+                            <div className="flex flex-wrap items-center gap-1.5 bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs">
+                                {[
+                                    { id: 'weekly', label: 'עדכוני השבוע', icon: '🗓️', count: weeklyNotices.length },
+                                    { id: 'all', label: 'כל המודעות', icon: '📋', count: activeNotices.length },
+                                    { id: 'schedule', label: 'לוח שיבוצים', icon: '📍', count: (scheduleData.days || []).length },
+                                    { id: 'archive', label: 'ארכיון', icon: '🗄️', count: archivedNotices.length }
+                                ].map(tab => (
                                     <button
-                                        onClick={() => setViewMode('weekly')}
-                                        className={`px-4 py-2 rounded-xl font-bold text-xs sm:text-sm transition flex items-center gap-2 ${
-                                            viewMode === 'weekly'
-                                                ? 'bg-teal-700 text-white shadow-sm'
-                                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                        }`}
-                                    >
-                                        <span>🗓️</span>
-                                        <span>מודעות מהשבוע האחרון ({weeklyNotices.length})</span>
-                                    </button>
-                                    <button
-                                        onClick={() => setViewMode('all')}
-                                        className={`px-4 py-2 rounded-xl font-bold text-xs sm:text-sm transition flex items-center gap-2 ${
-                                            viewMode === 'all'
-                                                ? 'bg-teal-700 text-white shadow-sm'
-                                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                        }`}
-                                    >
-                                        <span>📋</span>
-                                        <span>כל המודעות</span>
-                                    </button>
-                                    <button
-                                        onClick={() => setViewMode('schedule')}
-                                        className={`px-4 py-2 rounded-xl font-bold text-xs sm:text-sm transition flex items-center gap-2 ${
-                                            viewMode === 'schedule'
+                                        key={tab.id}
+                                        type="button"
+                                        onClick={() => setViewMode(tab.id)}
+                                        className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center gap-1.5 ${
+                                            viewMode === tab.id
                                                 ? 'bg-emerald-600 text-white shadow-sm'
                                                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                         }`}
                                     >
-                                        <span>🕒</span>
-                                        <span>שיבוץ למשמרת</span>
+                                        <span>{tab.icon}</span>
+                                        <span>{tab.label}</span>
+                                        <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-mono ${
+                                            viewMode === tab.id
+                                                ? 'bg-white/20 text-white'
+                                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                        }`}>
+                                            {tab.count}
+                                        </span>
                                     </button>
-                                    {isAdmin && (
-                                        <button
-                                            onClick={() => setViewMode('archive')}
-                                            className={`px-4 py-2 rounded-xl font-bold text-xs sm:text-sm transition flex items-center gap-2 ${
-                                                viewMode === 'archive'
-                                                    ? 'bg-slate-800 dark:bg-slate-700 text-white shadow-sm'
-                                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                            }`}
-                                        >
-                                            <span>📦</span>
-                                            <span>ארכיון מודעות</span>
-                                        </button>
-                                    )}
-                                </div>
-
-                                {/* כפתור הוספת מודעה חדשה (מוצג למנהלים בלבד) */}
-                                {isAdmin && (
-                                    <button
-                                        onClick={() => handleOpenForm()}
-                                        className="bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-bold px-4 py-2 rounded-xl transition shadow-sm flex items-center gap-1.5"
-                                    >
-                                        <span>+</span>
-                                        <span>מודעה חדשה</span>
-                                    </button>
-                                )}
+                                ))}
                             </div>
+
+                            {isAdmin && viewMode !== 'schedule' && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleOpenForm(null)}
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold shadow transition flex items-center gap-1.5"
+                                >
+                                    <span>➕</span>
+                                    <span>מודעה חדשה</span>
+                                </button>
+                            )}
+                        </div>
+
+                        {/* סרגל חוסרים במשמרות */}
+                        {viewMode !== 'schedule' && (
+                            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-2xs">
+                                <div className="flex items-center justify-between mb-3">
+                                    <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                                        <span>🙋‍♂️</span>
+                                        <span>דרושים מחליפים / תגבור למשמרות הקרובות</span>
+                                    </h2>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                    {[
+                                        { key: 'classVisits', label: 'הדרכת כיתות (בוקר)', icon: '🎒', badgeClass: 'bg-sky-50 text-sky-900 border-sky-200 dark:bg-sky-950/50 dark:text-sky-200 dark:border-sky-800' },
+                                        { key: 'independentVisitors', label: 'קהל עצמאי / צהריים', icon: '🔬', badgeClass: 'bg-amber-50 text-amber-900 border-amber-200 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800' },
+                                        { key: 'stewards', label: 'דיילים ותפעול', icon: '👔', badgeClass: 'bg-purple-50 text-purple-900 border-purple-200 dark:bg-purple-950/50 dark:text-purple-200 dark:border-purple-800' }
+                                    ].map(group => {
+                                        const sortedDates = getActiveSortedDates(shiftShortages[group.key] || []);
+                                        return (
+                                            <div key={group.key} className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 p-3 flex flex-col justify-between gap-2">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                                                        {group.icon} {group.label}
+                                                    </span>
+                                                    {isAdmin && (
+                                                        <div className="flex items-center gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setAddingShortageType(addingShortageType === group.key ? null : group.key);
+                                                                    setNewShortageDate('');
+                                                                }}
+                                                                className="text-[11px] font-bold bg-emerald-600 text-white px-2 py-0.5 rounded-lg hover:bg-emerald-700"
+                                                            >
+                                                                + הוסף
+                                                            </button>
+                                                            {sortedDates.length > 0 && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleClearShortageDates(group.key)}
+                                                                    className="text-[11px] text-rose-600 hover:underline px-1"
+                                                                >
+                                                                    נקה
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+
+                                                {isAdmin && addingShortageType === group.key && (
+                                                    <div className="flex items-center gap-1.5 mt-1">
+                                                        <input
+                                                            type="date"
+                                                            min={getTodayIsoString()}
+                                                            value={newShortageDate}
+                                                            onChange={(e) => setNewShortageDate(e.target.value)}
+                                                            className="flex-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-xs"
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleSaveShortageDate(group.key)}
+                                                            className="bg-emerald-600 text-white text-xs font-bold px-2.5 py-1 rounded-lg"
+                                                        >
+                                                            שמור
+                                                        </button>
+                                                    </div>
+                                                )}
+
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {sortedDates.length === 0 ? (
+                                                        <span className="text-xs text-slate-400 dark:text-slate-500">אין חוסרים כרגע ✓</span>
+                                                    ) : (
+                                                        sortedDates.map(dt => (
+                                                            <span
+                                                                key={dt}
+                                                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-extrabold border ${group.badgeClass}`}
+                                                            >
+                                                                <span>{getShortageDayName(dt)}</span>
+                                                                <span dir="ltr">{formatShortageDateDisplay(dt)}</span>
+                                                                {isAdmin && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleRemoveShortageDate(group.key, dt)}
+                                                                        className="text-rose-600 hover:text-rose-800 mr-1 font-bold"
+                                                                        title="הסר תאריך"
+                                                                    >
+                                                                        ✕
+                                                                    </button>
+                                                                )}
+                                                            </span>
+                                                        ))
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </section>
                         )}
 
-                        {/* ==============================================
-                            מסך 1: לוח שיבוץ עמדות ומשמרות ("שיבוץ למשמרת")
-                           ============================================== */}
-                        {viewMode === 'schedule' && (
-                            <div
+                        {/* תצוגת לוח השיבוץ היומי */}
+                        {viewMode === 'schedule' ? (
+                            <section
                                 onDragOver={(e) => {
                                     if (!isAdmin) return;
                                     e.preventDefault();
@@ -3796,58 +3924,62 @@
                                     const file = e.dataTransfer?.files?.[0];
                                     if (file) handleScheduleFileUpload(file);
                                 }}
-                                className={`space-y-5 relative rounded-3xl transition ${
-                                    isAdmin && isDraggingScheduleFile ? 'ring-4 ring-emerald-500/60' : ''
+                                className={`bg-white dark:bg-slate-900 border rounded-3xl p-4 sm:p-6 shadow-sm space-y-4 transition ${
+                                    isDraggingScheduleFile
+                                        ? 'border-emerald-500 ring-4 ring-emerald-400/30'
+                                        : 'border-slate-200 dark:border-slate-800'
                                 }`}
                             >
-                                {/* סרגל בחירת ימים ומשמרות בלו"ז + כפתורי עריכה והוספה למנהל */}
-                                <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+                                {/* בחירת יום ומשמרת + כפתורי ניהול */}
+                                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <span className="text-xs font-extrabold text-slate-500 dark:text-slate-400 px-1">
-                                            ימים ומשמרות בלו״ז:
-                                        </span>
-                                        {(scheduleData.days || []).map((day) => {
-                                            const isSelectedDay = day.id === activeShiftBoard.id;
-                                            const isTodayDay = day.date && day.date === getTodayIsoString();
-                                            const shiftsOnThisDate = (scheduleData.days || []).filter(d => d.date && d.date === day.date);
-                                            const shiftIndexOnDate = shiftsOnThisDate.findIndex(d => d.id === day.id);
-                                            const shiftBadgeText = day.shiftName
-                                                || (shiftsOnThisDate.length > 1 ? `משמרת ${shiftIndexOnDate + 1}` : '');
+                                        {(scheduleData.days || []).map(day => {
+                                            const isSelected = day.id === activeShiftBoard.id;
+                                            const labelText = day.label || formatIsoToDayLabel(day.date) || day.title;
+                                            const shiftBadge = day.shiftName ? ` • ${day.shiftName}` : '';
                                             return (
-                                                <button
-                                                    key={day.id}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedScheduleDayId(day.id);
-                                                        setConfirmDeleteDayId(null);
-                                                    }}
-                                                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition border inline-flex items-center gap-1.5 ${
-                                                        isSelectedDay
-                                                            ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
-                                                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                                                    }`}
-                                                >
-                                                    <span>📅</span>
-                                                    <span>{day.label || extractDayLabelFromTitle(day.title, day.date)}</span>
-                                                    {shiftBadgeText && (
-                                                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
-                                                            isSelectedDay
-                                                                ? 'bg-purple-500/80 text-white'
-                                                                : 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300'
-                                                        }`}>
-                                                            {shiftBadgeText}
-                                                        </span>
+                                                <div key={day.id} className="inline-flex items-center">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSelectedScheduleDayId(day.id)}
+                                                        className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition border ${
+                                                            isSelected
+                                                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                                                                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                                                        }`}
+                                                    >
+                                                        📅 {labelText}{shiftBadge}
+                                                    </button>
+                                                    {isAdmin && (scheduleData.days || []).length > 1 && isSelected && (
+                                                        confirmDeleteDayId === day.id ? (
+                                                            <div className="inline-flex items-center gap-1 mr-1">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleDeleteScheduleDay(day.id)}
+                                                                    className="bg-rose-600 text-white text-[11px] font-bold px-2 py-1 rounded-lg"
+                                                                >
+                                                                    מחק
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setConfirmDeleteDayId(null)}
+                                                                    className="bg-slate-200 text-slate-700 text-[11px] font-bold px-2 py-1 rounded-lg"
+                                                                >
+                                                                    ביטול
+                                                                </button>
+                                                            </div>
+                                                        ) : (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setConfirmDeleteDayId(day.id)}
+                                                                className="mr-1 text-rose-500 hover:text-rose-700 text-xs font-bold px-1.5 py-1"
+                                                                title="מחק יום/משמרת זו"
+                                                            >
+                                                                🗑️
+                                                            </button>
+                                                        )
                                                     )}
-                                                    {isTodayDay && (
-                                                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
-                                                            isSelectedDay
-                                                                ? 'bg-white/25 text-white'
-                                                                : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                                        }`}>
-                                                            היום
-                                                        </span>
-                                                    )}
-                                                </button>
+                                                </div>
                                             );
                                         })}
                                     </div>
@@ -3857,598 +3989,384 @@
                                             <button
                                                 type="button"
                                                 onClick={() => openCsvEditorWithBoard(activeShiftBoard)}
-                                                className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 text-xs font-extrabold px-3.5 py-2 rounded-xl transition inline-flex items-center gap-1.5"
-                                                title="עריכת המשמרת המוצגת או ייבוא מקובץ"
+                                                className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold px-3.5 py-2 rounded-xl transition shadow-2xs"
                                             >
-                                                <span>✏️</span>
-                                                <span>ערוך / ייבא שיבוץ</span>
+                                                ✏️ ערוך / ייבא קובץ
                                             </button>
-
                                             <button
                                                 type="button"
                                                 onClick={openAddSameDayShiftModal}
-                                                className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold px-3.5 py-2 rounded-xl shadow-sm transition inline-flex items-center gap-1.5"
-                                                title="הוספת משמרת נוספת (כגון ערב או אירוע מיוחד) לאותו תאריך"
+                                                className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold px-3.5 py-2 rounded-xl transition shadow-2xs"
                                             >
-                                                <span>+</span>
-                                                <span>משמרת נוספת באותו יום</span>
+                                                🌙 + משמרת באותו יום
                                             </button>
-
                                             <button
                                                 type="button"
                                                 onClick={openAddNewScheduleDayModal}
-                                                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold px-3.5 py-2 rounded-xl shadow-sm transition inline-flex items-center gap-1.5"
+                                                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold px-3.5 py-2 rounded-xl transition shadow-2xs"
                                             >
-                                                <span>+</span>
-                                                <span>הוסף יום ללו״ז</span>
+                                                📅 + יום חדש
                                             </button>
-
-                                            {(scheduleData.days || []).length > 1 && (
-                                                confirmDeleteDayId === activeShiftBoard.id ? (
-                                                    <div className="inline-flex items-center gap-1.5 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 px-2.5 py-1.5 rounded-xl">
-                                                        <span className="text-[11px] font-bold text-rose-800 dark:text-rose-200">
-                                                            {sameDateShifts.length > 1 ? 'למחוק משמרת זו?' : 'למחוק יום זה?'}
-                                                        </span>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleDeleteScheduleDay(activeShiftBoard.id)}
-                                                            className="bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold px-2 py-0.5 rounded-lg"
-                                                        >
-                                                            כן
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setConfirmDeleteDayId(null)}
-                                                            className="text-slate-600 dark:text-slate-300 text-[11px] font-bold px-1.5"
-                                                        >
-                                                            ביטול
-                                                        </button>
-                                                    </div>
-                                                ) : (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setConfirmDeleteDayId(activeShiftBoard.id)}
-                                                        className="bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold px-3 py-2 rounded-xl transition"
-                                                        title="מחיקת משמרת/יום זה מהלו״ז"
-                                                    >
-                                                        🗑️ {sameDateShifts.length > 1 ? 'מחק משמרת' : 'מחק יום'}
-                                                    </button>
-                                                )
-                                            )}
                                         </div>
                                     )}
                                 </div>
 
-                                {/* כותרת הלוח והחלפה בין משמרות שונות של אותו היום */}
-                                <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                                {/* כותרת המשמרת, שעות פעילות וסרגל אחמ"שים */}
+                                <div className="flex flex-wrap items-center justify-between gap-3">
                                     <div>
-                                        <div className="flex flex-wrap items-center gap-2 mb-1">
-                                            <span className="bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-xs font-extrabold px-3 py-1 rounded-full border border-emerald-200 dark:border-emerald-800">
-                                                🕒 שיבוץ עמדות בזמן אמת
-                                            </span>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
+                                                {activeShiftBoard.title}
+                                            </h2>
                                             {activeShiftBoard.shiftName && (
-                                                <span className="bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-200 text-xs font-extrabold px-3 py-1 rounded-full border border-purple-200 dark:border-purple-800">
-                                                    🏷️ {activeShiftBoard.shiftName}
+                                                <span className="bg-purple-100 text-purple-900 dark:bg-purple-950 dark:text-purple-200 px-3 py-0.5 rounded-full text-xs font-extrabold border border-purple-200 dark:border-purple-800">
+                                                    🕒 {activeShiftBoard.shiftName}
                                                 </span>
                                             )}
-                                            <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400">
-                                                {timeString}
+                                            <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400" dir="ltr">
+                                                ({getShiftTimeRangeSummary(timeSlots)})
                                             </span>
                                         </div>
-                                        <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
-                                            {activeShiftBoard.title}
-                                        </h2>
                                         {sameDateShifts.length > 1 && (
-                                            <div className="flex flex-wrap items-center gap-2 mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-                                                <span className="text-xs font-extrabold text-purple-800 dark:text-purple-300">
-                                                    משמרות באותו היום ({sameDateShifts.length}):
-                                                </span>
-                                                {sameDateShifts.map((sItem, sIdx) => {
-                                                    const isCurrentShiftTab = sItem.id === activeShiftBoard.id;
-                                                    const rangeLabel = getShiftTimeRangeSummary(sItem.timeSlots);
-                                                    const nameLabel = sItem.shiftName || `משמרת ${sIdx + 1}`;
-                                                    return (
-                                                        <button
-                                                            key={sItem.id}
-                                                            type="button"
-                                                            onClick={() => setSelectedScheduleDayId(sItem.id)}
-                                                            className={`px-3 py-1 rounded-xl text-xs font-extrabold border transition inline-flex items-center gap-1.5 ${
-                                                                isCurrentShiftTab
-                                                                    ? 'bg-purple-600 text-white border-purple-600 shadow-2xs'
-                                                                    : 'bg-purple-50/80 dark:bg-purple-950/40 text-purple-900 dark:text-purple-200 border-purple-200 dark:border-purple-800 hover:bg-purple-100'
-                                                            }`}
-                                                        >
-                                                            <span>{nameLabel}</span>
-                                                            {rangeLabel && (
-                                                                <span dir="ltr" className="font-mono text-[11px] opacity-90">
-                                                                    ({rangeLabel})
-                                                                </span>
-                                                            )}
-                                                        </button>
-                                                    );
-                                                })}
+                                            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                                                <span className="text-xs font-bold text-slate-500">משמרות ביום זה:</span>
+                                                {sameDateShifts.map((s, idx) => (
+                                                    <button
+                                                        key={s.id}
+                                                        type="button"
+                                                        onClick={() => setSelectedScheduleDayId(s.id)}
+                                                        className={`px-2.5 py-1 rounded-lg text-xs font-extrabold border transition ${
+                                                            s.id === activeShiftBoard.id
+                                                                ? 'bg-purple-600 text-white border-purple-600'
+                                                                : 'bg-purple-50 dark:bg-purple-950/40 text-purple-800 dark:text-purple-200 border-purple-200 dark:border-purple-800'
+                                                        }`}
+                                                    >
+                                                        {s.shiftName || `משמרת ${idx + 1}`} ({getShiftTimeRangeSummary(s.timeSlots)})
+                                                    </button>
+                                                ))}
                                             </div>
                                         )}
                                     </div>
-                                </div>
 
-                                {/* בחירת תת-תצוגה בלוח השיבוצים (עמדות וזמן אמת / לפי עמדות ומקומות / טבלת לו"ז מלאה) */}
-                                <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                                    <div className="flex flex-wrap items-center gap-2">
+                                    {/* תתי-תצוגות: לפי עמדות כעת / טבלה מלאה */}
+                                    <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
                                         <button
                                             type="button"
                                             onClick={() => setScheduleSubView('tv')}
-                                            className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
-                                                scheduleSubView === 'tv'
-                                                    ? 'bg-emerald-600 text-white shadow-sm'
-                                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                                                scheduleSubView === 'tv' || scheduleSubView === 'stations'
+                                                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-2xs'
+                                                    : 'text-slate-600 dark:text-slate-300'
                                             }`}
                                         >
-                                            ⚡ תצוגת עמדות וזמן אמת
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setScheduleSubView('stations')}
-                                            className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
-                                                scheduleSubView === 'stations'
-                                                    ? 'bg-emerald-600 text-white shadow-sm'
-                                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                            }`}
-                                        >
-                                            📍 לפי עמדות ומקומות
+                                            📍 לפי עמדות כעת
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => setScheduleSubView('table')}
-                                            className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition ${
                                                 scheduleSubView === 'table'
-                                                    ? 'bg-emerald-600 text-white shadow-sm'
-                                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-2xs'
+                                                    : 'text-slate-600 dark:text-slate-300'
                                             }`}
                                         >
-                                            📊 טבלת לו״ז מלאה
+                                            📊 טבלה מלאה
                                         </button>
                                     </div>
-                                    <span className="text-xs text-slate-500 dark:text-slate-400 px-2 font-medium">
-                                        💡 לחיצה על שם עובד/ת תציג את הלו״ז היומי האישי
-                                    </span>
                                 </div>
 
-                                {/* תת-תצוגה 1: השוואה בין חצי השעה הנוכחית לחצי השעה הבאה */}
-                                {scheduleSubView === 'tv' && (
-                                    !isShiftActiveNow && autoSyncSlot ? (
-                                        <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 border border-slate-200 dark:border-slate-800 text-center shadow-sm">
-                                            <p className="text-2xl sm:text-3xl font-extrabold text-slate-700 dark:text-slate-200">
-                                                אין משמרת פעילה כרגע
-                                            </p>
-                                        </div>
-                                    ) : (
-                                        <div className="space-y-4">
-                                            <ShiftManagersBar shiftManagers={activeShiftBoard.shiftManagers} />
-                                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                                                {[
-                                                    { label: 'חצי השעה הנוכחית', slot: activeSlot, isCurrent: true },
-                                                    { label: 'חצי השעה הבאה', slot: nextSlot, isCurrent: false }
-                                                ].map((panel) => (
-                                                    <div
-                                                        key={panel.label}
-                                                        className={`bg-white dark:bg-slate-900 rounded-3xl p-5 border shadow-sm ${
-                                                            panel.isCurrent
-                                                                ? 'border-emerald-400 dark:border-emerald-700 ring-2 ring-emerald-500/20'
-                                                                : 'border-slate-200 dark:border-slate-800'
-                                                        }`}
-                                                    >
-                                                        <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
-                                                            <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                                                                <span>{panel.isCurrent ? '🟢' : '⏭️'}</span>
-                                                                <span>{panel.label}</span>
-                                                            </h3>
-                                                            <span
-                                                                dir="ltr"
-                                                                className={`px-3 py-1 rounded-xl text-xs sm:text-sm font-mono font-extrabold ${
-                                                                    panel.isCurrent
-                                                                        ? 'bg-emerald-600 text-white'
-                                                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
-                                                                }`}
-                                                            >
-                                                                {panel.slot ? formatSlotRange(panel.slot) : 'סוף יום פעילות'}
-                                                            </span>
-                                                        </div>
+                                <ShiftManagersBar shiftManagers={activeShiftBoard.shiftManagers} />
 
-                                                        {!panel.slot ? (
-                                                            <p className="text-sm text-slate-400 py-8 text-center font-bold">
-                                                                המשמרת מסתיימת בסוף חצי השעה הנוכחית
-                                                            </p>
-                                                        ) : (
-                                                            <div className="space-y-4">
-                                                                {['דיילים', 'הדרכה'].map(roleGroup => {
-                                                                    const members = regularActiveStaff.filter(p => p.role === roleGroup);
-                                                                    if (members.length === 0) return null;
-                                                                    return (
-                                                                        <div key={roleGroup}>
-                                                                            <h4 className="text-xs font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">
-                                                                                {roleGroup === 'דיילים' ? '👔 צוות דיילים' : '🔬 צוות הדרכה'} ({members.length})
-                                                                            </h4>
-                                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                                                                {members.map(person => {
-                                                                                    const val = person.assignments?.[panel.slot] || 'מסתובב';
-                                                                                    const customHex = person.assignmentColors?.[panel.slot] || null;
-                                                                                    const style = getAssignmentBadgeStyle(val, customHex, activeHighlightBreaks);
-                                                                                    return (
-                                                                                        <button
-                                                                                            key={person.id}
-                                                                                            type="button"
-                                                                                            onClick={() => setSelectedPersonModal(person)}
-                                                                                            className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-right transition"
-                                                                                        >
-                                                                                            <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
-                                                                                                {person.name}
-                                                                                            </span>
-                                                                                            <span
-                                                                                                style={style.inlineStyle}
-                                                                                                className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${style.bg} ${style.text} ${style.border} shrink-0`}
-                                                                                            >
-                                                                                                {style.icon} {val}
-                                                                                            </span>
-                                                                                        </button>
-                                                                                    );
-                                                                                })}
-                                                                            </div>
-                                                                        </div>
-                                                                    );
-                                                                })}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    )
-                                )}
-
-                                {/* תת-תצוגה 2: קיבוץ אנשי הצוות לפי עמדות ומקומות */}
-                                {scheduleSubView === 'stations' && (
-                                    !isShiftActiveNow && autoSyncSlot ? (
-                                        <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 border border-slate-200 dark:border-slate-800 text-center shadow-sm">
-                                            <p className="text-2xl sm:text-3xl font-extrabold text-slate-700 dark:text-slate-200">
-                                                אין משמרת פעילה כרגע
-                                            </p>
-                                        </div>
-                                    ) : (
-                                        <div className="space-y-4">
-                                            <ShiftManagersBar shiftManagers={activeShiftBoard.shiftManagers} />
-                                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
-                                                {groupedStationsForActiveSlot.map(([stationName, members]) => {
-                                                    const isBreakStation = activeHighlightBreaks && stationName.includes('הפסקה');
-                                                    const style = getAssignmentBadgeStyle(stationName, null, activeHighlightBreaks);
-                                                    return (
-                                                        <div
-                                                            key={stationName}
-                                                            style={isBreakStation ? {
-                                                                backgroundColor: '#ffffff',
-                                                                borderColor: '#000000',
-                                                                borderWidth: '2.5px',
-                                                                borderStyle: 'solid'
-                                                            } : undefined}
-                                                            className={`${isBreakStation ? 'bg-white' : 'bg-white dark:bg-slate-900'} rounded-2xl p-4 border ${style.border} shadow-sm flex flex-col gap-3`}
-                                                        >
-                                                            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                                                                <h3 className={`font-extrabold text-base ${isBreakStation ? 'text-slate-950' : 'text-slate-900 dark:text-white'} flex items-center gap-2`}>
-                                                                    <span>{style.icon}</span>
-                                                                    <span>{stationName}</span>
-                                                                </h3>
-                                                                <span className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${style.bg} ${style.text}`}>
-                                                                    {members.length}
-                                                                </span>
-                                                            </div>
-                                                            <div className="space-y-2">
-                                                                {members.map(person => {
-                                                                    const showSegmentDetail = stationName === 'הדרכות קצרות' && person.rawCurr !== 'הדרכות קצרות';
-                                                                    const isMemberBreak = activeHighlightBreaks && String(person.rawCurr || '').includes('הפסקה');
-                                                                    const isNextBreak = activeHighlightBreaks && String(person.nextVal || '').includes('הפסקה');
-                                                                    return (
-                                                                        <button
-                                                                            key={person.id}
-                                                                            type="button"
-                                                                            onClick={() => setSelectedPersonModal(person)}
-                                                                            style={
-                                                                                isMemberBreak
-                                                                                    ? {
-                                                                                        backgroundColor: '#ffffff',
-                                                                                        color: '#09090b',
-                                                                                        borderColor: '#000000',
-                                                                                        borderWidth: '2px',
-                                                                                        borderStyle: 'solid'
-                                                                                    }
-                                                                                    : person.currHex
-                                                                                        ? { backgroundColor: person.currHex, color: getContrastTextColor(person.currHex) }
-                                                                                        : undefined
-                                                                            }
-                                                                            className={`w-full flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700 text-right transition ${
-                                                                                isMemberBreak
-                                                                                    ? 'bg-white text-slate-950 hover:bg-slate-50'
-                                                                                    : person.currHex
-                                                                                        ? 'hover:opacity-90'
-                                                                                        : 'bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                                                            }`}
-                                                                        >
-                                                                            <div className="flex items-center gap-2 min-w-0">
-                                                                                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${getRoleDotClass(person.role)}`}></span>
-                                                                                <span className={`font-extrabold text-sm truncate ${isMemberBreak || person.currHex ? '' : 'text-slate-900 dark:text-slate-100'}`}>
-                                                                                    {person.name}
-                                                                                </span>
-                                                                                {showSegmentDetail && (
-                                                                                    <span className="text-[11px] font-bold bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded">
-                                                                                        {person.rawCurr.replace(/^מקטע\s*/, '')}
-                                                                                    </span>
-                                                                                )}
-                                                                            </div>
-                                                                            {person.nextVal && (
-                                                                                <span
-                                                                                    style={isNextBreak ? {
-                                                                                        backgroundColor: '#ffffff',
-                                                                                        color: '#09090b',
-                                                                                        borderColor: '#000000',
-                                                                                        borderWidth: '1.5px',
-                                                                                        borderStyle: 'solid'
-                                                                                    } : undefined}
-                                                                                    className={`text-xs font-bold shrink-0 ${
-                                                                                        isNextBreak
-                                                                                            ? 'px-2 py-0.5 rounded-md'
-                                                                                            : person.currHex && !isMemberBreak
-                                                                                                ? 'opacity-90'
-                                                                                                : 'text-slate-500 dark:text-slate-400'
-                                                                                    }`}
-                                                                                >
-                                                                                    הבא: {person.nextVal}
-                                                                                </span>
-                                                                            )}
-                                                                        </button>
-                                                                    );
-                                                                })}
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    )
-                                )}
-
-                                {/* תת-תצוגה 3: טבלת לו"ז יומית מלאה עם גלילה אופקית ועמודה ראשונה נעוצה */}
-                                {scheduleSubView === 'table' && (
-                                    <div className="space-y-4">
-                                        <ShiftManagersBar shiftManagers={activeShiftBoard.shiftManagers} />
-                                        <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-                                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                                <span className="text-slate-500 dark:text-slate-400 font-bold">
-                                                    ↔️ גלול שמאלה וימינה בטבלה לצפייה בכל שעות היום
-                                                </span>
-                                                <div className="flex items-center gap-2">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => fullScheduleScrollRef.current?.scrollBy({ left: 320, behavior: 'smooth' })}
-                                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold border border-slate-200 dark:border-slate-700 transition"
-                                                    >
-                                                        ▶ ימינה (בוקר)
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => fullScheduleScrollRef.current?.scrollBy({ left: -320, behavior: 'smooth' })}
-                                                        className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 font-bold border border-emerald-200 dark:border-emerald-800 transition"
-                                                    >
-                                                        שמאלה (המשך הלו״ז) ◀
-                                                    </button>
-                                                </div>
-                                            </div>
-                                            <div
-                                                ref={fullScheduleScrollRef}
-                                                className="schedule-scroll w-full overflow-x-auto rounded-2xl border-2 border-slate-300 dark:border-slate-700"
+                                {/* בורר משבצת זמן (חצי שעה) */}
+                                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-2xl border border-slate-200/80 dark:border-slate-700">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200 ml-1">
+                                            ⏱️ בחר שעה:
+                                        </span>
+                                        {timeSlots.map((slot, idx) => (
+                                            <button
+                                                key={slot}
+                                                type="button"
+                                                dir="ltr"
+                                                onClick={() => {
+                                                    setSelectedSlotIndex(idx);
+                                                    setAutoSyncSlot(false);
+                                                }}
+                                                className={`px-2.5 py-1 rounded-lg text-xs font-mono font-extrabold transition border ${
+                                                    idx === safeSlotIdx
+                                                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                                                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-emerald-50'
+                                                }`}
                                             >
-                                                <table className="w-max min-w-full text-right border-separate border-spacing-0 text-xs">
-                                                    <thead>
-                                                        <tr className="bg-slate-800 text-white">
-                                                            <th className="sticky right-0 z-20 bg-slate-900 px-3 py-2.5 font-extrabold border-b-2 border-l-2 border-slate-500 min-w-[145px]">
-                                                                שם העובד/ת
-                                                            </th>
+                                                {formatSlotRange(slot)}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setAutoSyncSlot(true);
+                                            setSelectedSlotIndex(getCurrentHalfHourIndex(timeSlots));
+                                        }}
+                                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition ${
+                                            autoSyncSlot
+                                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-200 dark:border-emerald-700'
+                                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                                        }`}
+                                    >
+                                        {autoSyncSlot ? '🟢 מסונכרן לשעון' : '🔄 חזור לשעה הנוכחית'}
+                                    </button>
+                                </div>
+
+                                {scheduleSubView !== 'table' ? (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+                                        {groupedStationsForActiveSlot.map(([stationName, members]) => {
+                                            const isBreakStation = activeHighlightBreaks && stationName.includes('הפסקה');
+                                            const style = getAssignmentBadgeStyle(stationName, null, activeHighlightBreaks);
+                                            return (
+                                                <div
+                                                    key={stationName}
+                                                    style={isBreakStation ? {
+                                                        backgroundColor: '#ffffff',
+                                                        borderColor: '#000000',
+                                                        borderWidth: '2px',
+                                                        borderStyle: 'solid'
+                                                    } : undefined}
+                                                    className={`rounded-2xl border p-3.5 shadow-2xs ${style.border} ${
+                                                        isBreakStation ? 'bg-white text-slate-950' : 'bg-slate-50/90 dark:bg-slate-800/60'
+                                                    }`}
+                                                >
+                                                    <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200/80 dark:border-slate-700">
+                                                        <div className="flex items-center gap-1.5 min-w-0">
+                                                            <span>{style.icon}</span>
+                                                            <h3 className={`text-sm font-extrabold truncate ${isBreakStation ? 'text-slate-950' : 'text-slate-900 dark:text-white'}`}>
+                                                                {stationName}
+                                                            </h3>
+                                                        </div>
+                                                        <span className={`px-2 py-0.5 rounded-full text-xs font-extrabold ${style.bg} ${style.text}`}>
+                                                            {members.length}
+                                                        </span>
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        {members.map(person => {
+                                                            const isMemberBreak = activeHighlightBreaks && String(person.rawCurr || '').includes('הפסקה');
+                                                            return (
+                                                                <button
+                                                                    key={person.id}
+                                                                    type="button"
+                                                                    onClick={() => setSelectedPersonModal(person)}
+                                                                    style={isMemberBreak
+                                                                        ? { backgroundColor: '#ffffff', color: '#09090b', borderColor: '#000000', borderWidth: '2px', borderStyle: 'solid' }
+                                                                        : person.currHex
+                                                                            ? { backgroundColor: person.currHex, color: getContrastTextColor(person.currHex) }
+                                                                            : undefined}
+                                                                    className={`w-full text-right px-3 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-2 transition hover:scale-[1.01] ${
+                                                                        isMemberBreak ? 'bg-white text-slate-950' : person.currHex ? '' : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100'
+                                                                    }`}
+                                                                >
+                                                                    <div className="flex items-center gap-2 min-w-0">
+                                                                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${getRoleDotClass(person.role)}`}></span>
+                                                                        <span className="text-xs sm:text-sm font-extrabold truncate">{person.name}</span>
+                                                                    </div>
+                                                                    {person.nextVal && (
+                                                                        <span className="text-[11px] font-bold opacity-85 truncate max-w-[110px]">
+                                                                            ← {person.nextVal}
+                                                                        </span>
+                                                                    )}
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                ) : (
+                                    <div ref={fullScheduleScrollRef} className="overflow-auto rounded-2xl border border-slate-300 dark:border-slate-700 schedule-scroll">
+                                        <table className="w-max min-w-full text-right border-separate border-spacing-0 text-xs">
+                                            <thead>
+                                                <tr className="bg-slate-800 text-white">
+                                                    <th className="sticky right-0 z-20 bg-slate-900 px-3 py-2.5 font-extrabold border-b border-l border-slate-600 min-w-[140px]">
+                                                        שם העובד/ת
+                                                    </th>
+                                                    {timeSlots.map((slot, idx) => (
+                                                        <th
+                                                            key={slot}
+                                                            dir="ltr"
+                                                            className={`px-2 py-2.5 text-center font-mono font-extrabold border-b border-l border-slate-600 whitespace-nowrap ${
+                                                                idx === safeSlotIdx ? 'bg-emerald-600 text-white' : 'bg-slate-800'
+                                                            }`}
+                                                        >
+                                                            {formatSlotRange(slot)}
+                                                        </th>
+                                                    ))}
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {regularActiveStaff.map((person, rIdx) => {
+                                                    const prevPerson = rIdx > 0 ? regularActiveStaff[rIdx - 1] : null;
+                                                    const isRoleDivider = prevPerson && prevPerson.role !== person.role;
+                                                    const rowBg = rIdx % 2 === 0 ? 'bg-white dark:bg-slate-900' : 'bg-slate-50 dark:bg-slate-800/60';
+                                                    return (
+                                                        <tr key={person.id} className={rowBg}>
+                                                            <td className={`sticky right-0 z-10 ${rowBg} px-3 py-2 font-extrabold border-b border-l border-slate-200 dark:border-slate-700 whitespace-nowrap ${isRoleDivider ? 'border-t-4 border-t-indigo-500' : ''}`}>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setSelectedPersonModal(person)}
+                                                                    className="flex items-center gap-2 hover:text-emerald-600 transition"
+                                                                >
+                                                                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${getRoleDotClass(person.role)}`}></span>
+                                                                    <span>{person.name}</span>
+                                                                </button>
+                                                            </td>
                                                             {timeSlots.map((slot, cIdx) => {
-                                                                const isCurr = slot === activeSlot;
-                                                                const isNext = slot === nextSlot;
+                                                                const val = person.assignments?.[slot] || '-';
+                                                                const customHex = person.assignmentColors?.[slot] || null;
+                                                                const style = getAssignmentBadgeStyle(val, customHex, activeHighlightBreaks);
                                                                 return (
-                                                                    <th
+                                                                    <td
                                                                         key={slot}
-                                                                        dir="ltr"
-                                                                        className={`px-2 py-2.5 text-center font-mono font-extrabold border-b-2 border-l border-slate-600 whitespace-nowrap min-w-[94px] ${
-                                                                            isCurr
-                                                                                ? 'bg-emerald-600 text-white'
-                                                                                : isNext
-                                                                                    ? 'bg-teal-800 text-emerald-100'
-                                                                                    : cIdx % 2 === 1
-                                                                                        ? 'bg-slate-800'
-                                                                                        : 'bg-slate-700'
-                                                                        }`}
+                                                                        className={`p-1.5 text-center border-b border-l border-slate-200 dark:border-slate-700 ${isRoleDivider ? 'border-t-4 border-t-indigo-500' : ''} ${cIdx === safeSlotIdx ? 'bg-emerald-50/80 dark:bg-emerald-950/40' : ''}`}
                                                                     >
-                                                                        {formatSlotRange(slot)}
-                                                                    </th>
+                                                                        <span
+                                                                            style={style.inlineStyle}
+                                                                            className={`inline-block w-full px-2 py-1 rounded-lg font-bold border ${style.bg} ${style.text} ${style.border} truncate max-w-[125px]`}
+                                                                        >
+                                                                            {val}
+                                                                        </span>
+                                                                    </td>
                                                                 );
                                                             })}
                                                         </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                        {regularActiveStaff.map((person, rIdx) => {
-                                                            const prevPerson = rIdx > 0 ? regularActiveStaff[rIdx - 1] : null;
-                                                            const isRoleDivider = prevPerson && prevPerson.role !== person.role;
-                                                            const rowBg = rIdx % 2 === 0
-                                                                ? 'bg-white dark:bg-slate-900'
-                                                                : 'bg-slate-100/80 dark:bg-slate-800/60';
-                                                            return (
-                                                                <tr key={person.id} className={`${rowBg} hover:bg-emerald-50/60 dark:hover:bg-emerald-950/30 transition`}>
-                                                                    <td
-                                                                        className={`sticky right-0 z-10 ${rowBg} px-3 py-2 font-extrabold text-slate-900 dark:text-white border-b border-l-2 border-slate-300 dark:border-slate-700 ${
-                                                                            isRoleDivider ? 'border-t-4 border-t-indigo-500' : ''
-                                                                        } whitespace-nowrap`}
-                                                                    >
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => setSelectedPersonModal(person)}
-                                                                            className="flex items-center gap-2 hover:text-emerald-600 dark:hover:text-emerald-400 transition text-right"
-                                                                        >
-                                                                            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${getRoleDotClass(person.role)}`}></span>
-                                                                            <span>{person.name}</span>
-                                                                        </button>
-                                                                    </td>
-                                                                    {timeSlots.map((slot, cIdx) => {
-                                                                        const val = person.assignments?.[slot] || '-';
-                                                                        const customHex = person.assignmentColors?.[slot] || null;
-                                                                        const style = getAssignmentBadgeStyle(val, customHex, activeHighlightBreaks);
-                                                                        const isCurr = slot === activeSlot;
-                                                                        const isNext = slot === nextSlot;
-                                                                        return (
-                                                                            <td
-                                                                                key={slot}
-                                                                                className={`p-1.5 text-center border-b border-l border-slate-300 dark:border-slate-700 ${
-                                                                                    isRoleDivider ? 'border-t-4 border-t-indigo-500' : ''
-                                                                                } ${
-                                                                                    isCurr
-                                                                                        ? 'bg-emerald-100/90 dark:bg-emerald-950/50'
-                                                                                        : isNext
-                                                                                            ? 'bg-teal-50/90 dark:bg-teal-950/30'
-                                                                                            : cIdx % 2 === 1
-                                                                                                ? 'bg-slate-200/30 dark:bg-slate-800/30'
-                                                                                                : ''
-                                                                                }`}
-                                                                            >
-                                                                                <span
-                                                                                    style={style.inlineStyle}
-                                                                                    className={`inline-block w-full px-2 py-1 rounded-lg font-bold border ${style.bg} ${style.text} ${style.border} whitespace-nowrap`}
-                                                                                >
-                                                                                    {val}
-                                                                                </span>
-                                                                            </td>
-                                                                        );
-                                                                    })}
-                                                                </tr>
-                                                            );
-                                                        })}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </div>
+                                                    );
+                                                })}
+                                            </tbody>
+                                        </table>
                                     </div>
                                 )}
-                            </div>
-                        )}
-
-                        {/* ==============================================
-                            סרגל חיפוש וסינון מודעות לפי קטגוריה ותת-קטגוריה
-                           ============================================== */}
-                        {(viewMode === 'weekly' || viewMode === 'all') && (
-                            <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 mb-6 flex flex-col gap-4 no-print transition-colors">
-                                <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-                                    <div className="relative w-full md:w-96">
-                                        <span className="absolute right-3 top-2.5 text-slate-400">🔍</span>
-                                        <input
-                                            type="text"
-                                            placeholder="חיפוש לפי כותרת או תוכן..."
-                                            value={searchQuery}
-                                            onChange={(e) => setSearchQuery(e.target.value)}
-                                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pr-9 pl-4 py-2 text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white dark:focus:bg-slate-800 transition"
-                                        />
+                            </section>
+                        ) : viewMode === 'archive' ? (
+                            /* תצוגת ארכיון המודעות */
+                            <section className="space-y-4">
+                                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">🗄️ ארכיון מודעות ({archivedNotices.length})</h2>
+                                {archivedNotices.length === 0 ? (
+                                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-10 text-center text-slate-500">
+                                        הארכיון ריק כרגע.
                                     </div>
-
-                                    {viewMode === 'all' && (
-                                        <div className="flex items-center gap-2 shrink-0">
-                                            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">תקופה:</span>
-                                            <button
-                                                onClick={() => setTimeFilter(timeFilter === 'lastWeek' ? '' : 'lastWeek')}
-                                                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${
-                                                    timeFilter === 'lastWeek'
-                                                        ? 'bg-emerald-600 text-white shadow-sm'
-                                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                                                }`}
-                                            >
-                                                🗓️ שבוע אחרון
-                                            </button>
+                                ) : (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                        {archivedNotices.map(notice => {
+                                            const cat = CATEGORIES[notice.category] || CATEGORIES['מנהלה'];
+                                            return (
+                                                <article key={notice.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-2xs flex flex-col justify-between gap-4 opacity-90">
+                                                    <div className="space-y-2.5">
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <span className="px-3 py-1 rounded-xl text-xs font-bold" style={{ backgroundColor: cat.bg, color: cat.text }}>
+                                                                {cat.label}
+                                                            </span>
+                                                            <span className="text-xs text-slate-400" dir="ltr">{formatShortageDateDisplay(notice.createdAt)}</span>
+                                                        </div>
+                                                        <h3 className="text-base font-extrabold text-slate-900 dark:text-white">{notice.title}</h3>
+                                                        {notice.content && <RichTextDisplay text={notice.content} className="text-xs sm:text-sm text-slate-600 dark:text-slate-300" />}
+                                                    </div>
+                                                    {isAdmin && (
+                                                        <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleToggleArchive(notice.id, false)}
+                                                                className="text-xs font-bold bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-xl hover:bg-emerald-100"
+                                                            >
+                                                                ♻️ שחזר ללוח
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setDeletingNoticeId(notice.id)}
+                                                                className="text-xs font-bold bg-rose-50 text-rose-700 px-3 py-1.5 rounded-xl hover:bg-rose-100"
+                                                            >
+                                                                🗑️ מחק
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                </article>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </section>
+                        ) : (
+                            /* תצוגת לוח המודעות והעדכונים (השבוע האחרון / כל המודעות) */
+                            <section className="space-y-4">
+                                {/* חיפוש וסינון לפי קטגוריות */}
+                                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-2xs space-y-3 no-print">
+                                    <div className="flex flex-col sm:flex-row gap-2.5">
+                                        <div className="relative flex-1">
+                                            <input
+                                                type="text"
+                                                value={searchQuery}
+                                                onChange={(e) => setSearchQuery(e.target.value)}
+                                                placeholder="🔍 חיפוש חופשי בכותרת או בתוכן המודעה..."
+                                                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-4 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                            />
+                                            {searchQuery && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSearchQuery('')}
+                                                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold"
+                                                >
+                                                    ✕
+                                                </button>
+                                            )}
                                         </div>
-                                    )}
-                                </div>
-
-                                <div className="flex flex-col gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="text-xs sm:text-sm font-extrabold text-slate-800 dark:text-slate-100">
-                                            תראו לי עדכונים על:
-                                        </span>
-                                        {selectedCategories.length > 0 && (
+                                        {(selectedCategories.length > 0 || searchQuery) && (
                                             <button
                                                 type="button"
                                                 onClick={() => {
                                                     setSelectedCategories([]);
                                                     setSelectedSubCategories([]);
+                                                    setSearchQuery('');
                                                 }}
-                                                className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+                                                className="px-3.5 py-2 rounded-2xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200"
                                             >
-                                                נקה בחירה ({selectedCategories.length})
+                                                נקה סינון
                                             </button>
                                         )}
                                     </div>
 
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setSelectedCategories([]);
-                                                setSelectedSubCategories([]);
-                                            }}
-                                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition border ${
-                                                selectedCategories.length === 0
-                                                    ? 'bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 border-slate-800 dark:border-slate-200 shadow-sm'
-                                                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                                            }`}
-                                        >
-                                            הכל
-                                        </button>
-
+                                    <div className="flex flex-wrap items-center gap-1.5">
                                         {Object.entries(CATEGORIES).map(([key, cat]) => {
-                                            const isSelected = selectedCategories.includes(key);
+                                            const active = selectedCategories.includes(key);
                                             return (
                                                 <button
                                                     key={key}
                                                     type="button"
                                                     onClick={() => toggleCategorySelection(key)}
-                                                    style={isSelected ? { backgroundColor: cat.color, borderColor: cat.color, color: '#ffffff' } : undefined}
-                                                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition border inline-flex items-center gap-1.5 ${
-                                                        isSelected
-                                                            ? 'shadow-sm'
-                                                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                                                    style={active ? { backgroundColor: cat.color, color: '#ffffff', borderColor: cat.color } : undefined}
+                                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                                                        active
+                                                            ? 'shadow-2xs'
+                                                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                                                     }`}
                                                 >
-                                                    <span
-                                                        className="w-2 h-2 rounded-full shrink-0"
-                                                        style={{ backgroundColor: isSelected ? '#ffffff' : cat.color }}
-                                                    ></span>
-                                                    <span>{cat.label}</span>
+                                                    {cat.label}
                                                 </button>
                                             );
                                         })}
                                     </div>
 
-                                    {/* תתי-קטגוריות (תפעול / הדרכה) מופיעות כאשר מסמנים את "מתחמי הגן" */}
                                     {selectedCategories.includes('מתחמי הגן') && (
-                                        <div className="flex flex-wrap items-center gap-2 mt-1 pr-3 border-r-2 border-emerald-500">
-                                            <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                                                תת-קטגוריה במתחמי הגן:
-                                            </span>
-                                            {GARDEN_SUBCATEGORIES.map((sub) => {
-                                                const isSubSelected = selectedSubCategories.includes(sub);
+                                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                            <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">תת-קטגוריה:</span>
+                                            {GARDEN_SUBCATEGORIES.map(sub => {
+                                                const active = selectedSubCategories.includes(sub);
                                                 return (
                                                     <button
                                                         key={sub}
                                                         type="button"
                                                         onClick={() => toggleSubCategorySelection(sub)}
-                                                        className={`px-3 py-1 rounded-lg text-xs font-bold transition border ${
-                                                            isSubSelected
-                                                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                                                                : 'bg-emerald-50/70 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
+                                                        className={`px-3 py-1 rounded-lg text-xs font-bold border transition ${
+                                                            active
+                                                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                                                : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800'
                                                         }`}
                                                     >
                                                         {sub}
@@ -4458,226 +4376,168 @@
                                         </div>
                                     )}
                                 </div>
-                            </div>
-                        )}
 
-                        {/* באנר הסבר במצב תצוגת ארכיון */}
-                        {viewMode === 'archive' && (
-                            <div className="bg-slate-800 dark:bg-slate-900 border border-slate-700 text-white p-4 rounded-2xl mb-6 flex items-center justify-between no-print">
-                                <div className="flex items-center gap-3">
-                                    <span className="text-2xl">📦</span>
-                                    <div>
-                                        <h2 className="font-bold text-base">ארכיון מודעות היסטורי</h2>
-                                        <p className="text-xs text-slate-300">כאן נשמרות הודעות שפג תוקפן או שהועברו לארכיון על ידי מנהל</p>
+                                {/* רשת כרטיסי המודעות */}
+                                {displayedNotices.length === 0 ? (
+                                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-12 text-center space-y-2">
+                                        <div className="text-4xl">📭</div>
+                                        <p className="text-base font-extrabold text-slate-800 dark:text-white">לא נמצאו מודעות תואמות</p>
+                                        <p className="text-xs text-slate-500">נסה לשנות את מסנני החיפוש או לעבור ללשונית "כל המודעות".</p>
                                     </div>
-                                </div>
-                                <span className="bg-slate-700 text-xs px-3 py-1.5 rounded-full font-bold">
-                                    {archivedNotices.length} פריטים בארכיון
-                                </span>
-                            </div>
-                        )}
-
-                        {/* ==============================================
-                            רשת כרטיסיות המודעות (Masonry Grid)
-                           ============================================== */}
-                        {(viewMode === 'weekly' || viewMode === 'all' || viewMode === 'archive') && (
-                            (() => {
-                                const list = viewMode === 'archive' ? archivedNotices : displayedNotices;
-                                if (list.length === 0) {
-                                    return (
-                                        <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 text-center border border-slate-200 dark:border-slate-800 shadow-sm transition-colors">
-                                            <div className="text-4xl mb-3">📭</div>
-                                            <h3 className="text-lg font-bold text-slate-700 dark:text-slate-200 mb-1">
-                                                {viewMode === 'archive' ? 'הארכיון ריק' : 'אין הודעות להצגה כרגע'}
-                                            </h3>
-                                            <p className="text-sm text-slate-500 dark:text-slate-400">
-                                                {searchQuery || selectedCategories.length > 0
-                                                    ? 'נסה לנקות את מסנני החיפוש והקטגוריות'
-                                                    : viewMode === 'weekly'
-                                                        ? 'לא פורסמו מודעות ב-7 הימים האחרונים.'
-                                                        : 'הלוח ריק ממודעות פעילות.'}
-                                            </p>
-                                        </div>
-                                    );
-                                }
-
-                                return (
-                                    <div className="columns-1 md:columns-2 lg:columns-3 gap-6 space-y-6">
-                                        {list.map(notice => {
+                                ) : (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                                        {displayedNotices.map(notice => {
                                             const cat = CATEGORIES[notice.category] || CATEGORIES['מנהלה'];
-                                            const isPinnedStyle = notice.pinned && viewMode !== 'archive';
                                             return (
-                                                <div
+                                                <article
                                                     key={notice.id}
-                                                    className={`break-inside-avoid bg-white dark:bg-slate-900 rounded-2xl shadow-sm transition-all duration-200 flex flex-col justify-between overflow-hidden relative group ${
-                                                        isPinnedStyle
-                                                            ? 'border-2 border-amber-400 dark:border-amber-500/80 ring-2 ring-amber-400/35 dark:ring-amber-500/25 shadow-md hover:shadow-lg'
-                                                            : 'border border-slate-200 dark:border-slate-800 hover:shadow-md'
+                                                    className={`bg-white dark:bg-slate-900 rounded-3xl p-5 shadow-sm flex flex-col justify-between gap-4 relative overflow-hidden transition hover:shadow-md ${
+                                                        notice.pinned
+                                                            ? 'border-2 border-amber-400 ring-1 ring-amber-400/50'
+                                                            : 'border border-slate-200 dark:border-slate-800'
                                                     }`}
                                                 >
-                                                    <div className="h-1.5 w-full" style={{ backgroundColor: cat.color }}></div>
+                                                    <div className="absolute top-0 left-0 right-0 h-1.5" style={{ backgroundColor: cat.color }}></div>
 
-                                                    <div className="p-5 flex-1 flex flex-col">
-                                                        <div className="flex items-start justify-between gap-2 mb-3">
+                                                    <div className="space-y-3 pt-1">
+                                                        <div className="flex flex-wrap items-center justify-between gap-2">
                                                             <div className="flex flex-wrap items-center gap-1.5">
-                                                                <span
-                                                                    className="px-2.5 py-1 rounded-lg text-xs font-bold tracking-wide"
-                                                                    style={{ backgroundColor: cat.bg, color: cat.text }}
-                                                                >
+                                                                <span className="px-3 py-1 rounded-xl text-xs font-extrabold" style={{ backgroundColor: cat.bg, color: cat.text }}>
                                                                     {cat.label}
                                                                 </span>
-                                                                {notice.category === 'מתחמי הגן' && notice.subCategory && (
-                                                                    <span className="bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-lg text-[11px] font-bold">
+                                                                {notice.subCategory && (
+                                                                    <span className="px-2.5 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                                                                         {notice.subCategory}
                                                                     </span>
                                                                 )}
                                                                 {notice.pinned && (
-                                                                    <span className="bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-2 py-0.5 rounded-lg text-xs font-bold flex items-center gap-1">
+                                                                    <span className="px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
                                                                         📌 נעוץ
                                                                     </span>
                                                                 )}
                                                             </div>
-
-                                                            <span className="text-xs text-slate-400 dark:text-slate-500 font-medium whitespace-nowrap">
-                                                                {getRelativeDateText(notice.createdAt)}
+                                                            <span className="text-[11px] text-slate-400 font-bold" dir="ltr">
+                                                                {formatShortageDateDisplay(notice.createdAt)}
                                                             </span>
                                                         </div>
 
-                                                        <h3 className="text-lg font-extrabold text-slate-800 dark:text-slate-100 mb-2 leading-snug">
+                                                        <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-snug">
                                                             <HighlightText text={notice.title} query={searchQuery} />
                                                         </h3>
 
-                                                        {notice.content && notice.content.trim() && (
-                                                            <div className="text-slate-600 dark:text-slate-300 text-sm leading-relaxed mb-4 flex-1">
-                                                                <RichTextDisplay text={notice.content} query={searchQuery} />
-                                                            </div>
+                                                        {notice.content && (
+                                                            <RichTextDisplay
+                                                                text={notice.content}
+                                                                query={searchQuery}
+                                                                className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed"
+                                                            />
                                                         )}
 
                                                         {notice.imageUrl && (
-                                                            <div className="mb-4 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center p-1">
+                                                            <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
                                                                 <img
                                                                     src={notice.imageUrl}
-                                                                    alt={notice.title}
-                                                                    className="w-full h-auto max-h-[340px] object-contain rounded-lg"
-                                                                    loading="lazy"
+                                                                    alt=""
+                                                                    className="w-full max-h-52 object-cover"
+                                                                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                                                                 />
                                                             </div>
                                                         )}
-
-                                                        {/* כותרת תחתונה של הכרטיסייה: תאריכים וכפתורי ניהול (נעיצה, עריכה, ארכיון ומחיקה) */}
-                                                        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-400 dark:text-slate-500">
-                                                            <div>
-                                                                <span>תאריך: <span dir="ltr">{formatShortageDateDisplay(notice.createdAt)}</span></span>
-                                                                {notice.expiresAt && (
-                                                                    <span className="mr-3">• תוקף עד: <span dir="ltr">{formatShortageDateDisplay(notice.expiresAt)}</span></span>
-                                                                )}
-                                                            </div>
-
-                                                            {isAdmin && (
-                                                                <div className="flex items-center gap-1.5 opacity-90 group-hover:opacity-100 transition no-print">
-                                                                    {viewMode !== 'archive' ? (
-                                                                        <>
-                                                                            <button
-                                                                                onClick={() => handleTogglePin(notice.id)}
-                                                                                title={notice.pinned ? 'בטל נעיצה' : 'נעץ הודעה'}
-                                                                                className={`p-1.5 rounded-lg transition ${notice.pinned ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300' : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400'}`}
-                                                                            >
-                                                                                📌
-                                                                            </button>
-                                                                            <button
-                                                                                onClick={() => handleOpenForm(notice)}
-                                                                                title="עריכה"
-                                                                                className="p-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-950/60 text-blue-600 dark:text-blue-400 transition"
-                                                                            >
-                                                                                ✏️
-                                                                            </button>
-                                                                            <button
-                                                                                onClick={() => handleToggleArchive(notice.id, true)}
-                                                                                title="העבר לארכיון"
-                                                                                className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition"
-                                                                            >
-                                                                                📦
-                                                                            </button>
-                                                                            <button
-                                                                                onClick={() => setDeletingNoticeId(notice.id)}
-                                                                                title="מחיקה סופית"
-                                                                                className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/60 text-rose-600 dark:text-rose-400 transition"
-                                                                            >
-                                                                                🗑️
-                                                                            </button>
-                                                                        </>
-                                                                    ) : (
-                                                                        <>
-                                                                            <button
-                                                                                onClick={() => handleToggleArchive(notice.id, false)}
-                                                                                className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 px-2.5 py-1 rounded-lg font-bold transition"
-                                                                            >
-                                                                                ↩️ שחזור ללוח
-                                                                            </button>
-                                                                            <button
-                                                                                onClick={() => setDeletingNoticeId(notice.id)}
-                                                                                className="bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 px-2.5 py-1 rounded-lg font-bold transition"
-                                                                            >
-                                                                                🗑️ מחק
-                                                                            </button>
-                                                                        </>
-                                                                    )}
-                                                                </div>
-                                                            )}
-                                                        </div>
                                                     </div>
-                                                </div>
+
+                                                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                                                        <span className="text-[11px] text-slate-400 font-medium">
+                                                            {getRelativeDateText(notice.createdAt)}
+                                                        </span>
+
+                                                        {isAdmin && (
+                                                            <div className="flex items-center gap-1 no-print">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleTogglePin(notice.id)}
+                                                                    title={notice.pinned ? 'בטל נעיצה' : 'נעץ לראש הלוח'}
+                                                                    className={`p-1.5 rounded-lg text-xs transition ${notice.pinned ? 'bg-amber-100 text-amber-800' : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500'}`}
+                                                                >
+                                                                    📌
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleOpenForm(notice)}
+                                                                    title="ערוך מודעה"
+                                                                    className="p-1.5 rounded-lg text-xs hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+                                                                >
+                                                                    ✏️
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleToggleArchive(notice.id, true)}
+                                                                    title="העבר לארכיון"
+                                                                    className="p-1.5 rounded-lg text-xs hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+                                                                >
+                                                                    🗄️
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setDeletingNoticeId(notice.id)}
+                                                                    title="מחק מודעה"
+                                                                    className="p-1.5 rounded-lg text-xs hover:bg-rose-50 dark:hover:bg-rose-950/60 text-rose-600"
+                                                                >
+                                                                    🗑️
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </article>
                                             );
                                         })}
                                     </div>
-                                );
-                            })()
+                                )}
+                            </section>
                         )}
                     </main>
 
                     {/* ==========================================
-                        מסך 2: תצוגת מסך מלא לטלוויזיה (FULL SCREEN TV MODE)
-                        מציגה בסבב אוטומטי את העמדות הפעילות, טבלת הלו"ז והמודעות השוטפות
+                        תצוגת מסך טלוויזיה מלאה (TV Mode Overlay)
                        ========================================== */}
                     {viewMode === 'tv' && (
                         <div
-                            className={`fixed inset-0 z-50 flex flex-col justify-between p-4 sm:p-8 select-none overflow-hidden transition-colors duration-500 ${
-                                isTvDarkMode
-                                    ? 'bg-slate-950 text-slate-100'
-                                    : 'bg-slate-100 text-slate-900'
+                            className={`fixed inset-0 z-50 flex flex-col p-4 sm:p-6 overflow-hidden transition-colors duration-500 ${
+                                isTvDarkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
                             }`}
                             dir="rtl"
                         >
-                            {/* כותרת עליונה ושעון חי במסך הטלוויזיה */}
-                            <div
-                                className={`flex items-center justify-between border-b pb-3 shrink-0 transition-colors duration-500 ${
-                                    isTvDarkMode
-                                        ? 'border-slate-800'
-                                        : 'border-slate-300'
-                                }`}
-                            >
+                            {/* סרגל עליון של מסך הטלוויזיה */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
                                 <div className="flex items-center gap-3">
-                                    <h1
-                                        className={`text-xl sm:text-2xl font-extrabold tracking-tight ${
-                                            isTvDarkMode ? 'text-white' : 'text-slate-900'
-                                        }`}
-                                    >
-                                        עדכוני גן המדע
-                                    </h1>
+                                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center text-2xl shadow">
+                                        🔬
+                                    </div>
+                                    <div>
+                                        <h1 className={`text-xl sm:text-2xl font-extrabold ${isTvDarkMode ? 'text-white' : 'text-slate-900'}`}>
+                                            לוח עדכונים ושיבוצים • גן המדע
+                                        </h1>
+                                        <p className={`text-xs sm:text-sm font-bold ${isTvDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                                            {formatIsoToDayLabel(getTodayIsoString())}
+                                        </p>
+                                    </div>
                                 </div>
 
-                                <div className="flex items-center gap-3 sm:gap-5">
+                                <div className="flex items-center gap-2.5">
                                     <div
-                                        className={`text-2xl sm:text-3xl font-mono font-bold tracking-wider px-4 py-1.5 rounded-2xl border shadow-sm transition-colors duration-500 ${
+                                        dir="ltr"
+                                        className={`px-4 py-2 rounded-2xl font-mono text-xl sm:text-2xl font-extrabold border shadow-sm ${
                                             isTvDarkMode
-                                                ? 'text-emerald-400 bg-slate-900 border-slate-800'
-                                                : 'text-emerald-700 bg-white border-slate-200'
+                                                ? 'bg-slate-900 text-emerald-400 border-slate-800'
+                                                : 'bg-white text-slate-900 border-slate-200'
                                         }`}
                                     >
                                         {timeString}
                                     </div>
                                     <button
-                                        onClick={() => setViewMode('weekly')}
+                                        onClick={() => {
+                                            setTvForceShowSchedule(false);
+                                            setViewMode('weekly');
+                                        }}
                                         className={`px-4 py-2 rounded-xl text-sm font-bold transition shadow-sm border ${
                                             isTvDarkMode
                                                 ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
@@ -4704,7 +4564,7 @@
                             <div className="flex-1 min-h-0 flex items-center justify-center my-4 overflow-hidden">
                                 {!isTvShiftActive ? (
                                     <div
-                                        className={`w-full h-full rounded-3xl p-8 sm:p-16 text-center shadow-lg border flex flex-col items-center justify-center transition-colors duration-500 ${
+                                        className={`w-full h-full rounded-3xl p-8 sm:p-16 text-center shadow-lg border flex flex-col items-center justify-center gap-6 transition-colors duration-500 ${
                                             isTvDarkMode
                                                 ? 'bg-slate-900/90 border-slate-800'
                                                 : 'bg-white border-slate-200'
@@ -4717,6 +4577,32 @@
                                         >
                                             להתראות לכולם
                                         </p>
+                                        {(() => {
+                                            const nowMins = nowClock.getHours() * 60 + nowClock.getMinutes();
+                                            const nextTodayShift = todayTvShifts.find(d => {
+                                                const firstMins = parseSlotMinutes((d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots)[0]);
+                                                return firstMins !== null && firstMins > nowMins;
+                                            });
+                                            const nextStartStr = nextTodayShift
+                                                ? String((nextTodayShift.timeSlots || [])[0] || '').split(/[-–—]/)[0]
+                                                : '';
+                                            return (
+                                                <div className="flex flex-col items-center gap-3">
+                                                    {nextStartStr && (
+                                                        <p className={`text-lg sm:text-2xl font-bold ${isTvDarkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                                                            המשמרת הבאה ({nextTodayShift.shiftName || 'משמרת ערב'}) מתחילה בשעה <span dir="ltr" className="font-mono">{nextStartStr}</span>
+                                                        </p>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setTvForceShowSchedule(true)}
+                                                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-sm sm:text-base font-extrabold px-5 py-2.5 rounded-2xl shadow transition"
+                                                    >
+                                                        📺 הצג לוח משמרת כעת
+                                                    </button>
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
                                 ) : tvSlides.length === 0 ? (
                                     <div className="text-center text-slate-500">
