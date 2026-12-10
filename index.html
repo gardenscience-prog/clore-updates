@@ -4,35 +4,36 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>עדכוני גן המדע</title>
-    <!-- Tailwind CSS CDN -->
+    <!-- טעינת ספריית העיצוב Tailwind CSS והגדרת תמיכה במצב לילה (Dark Mode) -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
             darkMode: 'class'
         };
     </script>
-    <!-- React & ReactDOM -->
+    <!-- טעינת ספריות הליבה של React להרצת ממשק המשתמש -->
     <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
-    <!-- Babel standalone for JSX -->
+    <!-- Babel: מאפשר להריץ קוד JSX מודרני ישירות בתוך הדפדפן -->
     <script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
-    <!-- PDF.js for client-side PDF schedule parsing -->
+    <!-- PDF.js: ספרייה לקריאה ופענוח של קבצי PDF עבור לוח השיבוצים -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <script>
         if (window.pdfjsLib) {
             window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
         }
     </script>
-    <!-- Tesseract.js for client-side screenshot OCR -->
+    <!-- Tesseract.js: ספריית OCR לזיהוי טקסט מתוך תמונות וצילומי מסך של שיבוץ -->
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-    <!-- SheetJS for client-side Excel (.xlsx / .xls) parsing with cell styles -->
+    <!-- SheetJS (XLSX): ספרייה לקריאת קבצי אקסל כולל זיהוי צבעי תאים וגיליונות -->
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 
-    <!-- Firebase SDK (Compat build for universal browser & preview compatibility) -->
+    <!-- Firebase SDK: חיבור למסד הנתונים בענן (Firestore) לסנכרון בזמן אמת בין כל המכשירים -->
     <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore-compat.js"></script>
     <script>
+        // אתחול החיבור ל-Firebase ויצירת כלי עזר לקריאה וכתיבה בענן
         try {
             const firebaseConfig = {
                 apiKey: "AIzaSyA1oYJU-ik1O5_L7s1RHelLxIyAiDhRDXo",
@@ -52,10 +53,12 @@
                 window.firebaseApp = app;
                 window.firebaseAuth = auth;
                 window.firebaseDb = db;
+                // התחברות אנונימית אוטומטית כדי לאפשר גישה מאובטחת למסד הנתונים
                 window.firebaseAuthReady = auth.signInAnonymously().catch((err) => {
                     console.warn("Anonymous auth warning:", err);
                     return null;
                 });
+                // עטיפה לפונקציות Firestore לנוחות השימוש באפליקציה
                 window.firestoreTools = {
                     collection: (dbInstance, path) => dbInstance.collection(path),
                     doc: (dbInstance, colPath, docId) => dbInstance.collection(colPath).doc(docId),
@@ -75,11 +78,12 @@
         }
     </script>
 
-    <!-- Custom styling & Print rules -->
+    <!-- הגדרות עיצוב מותאמות אישית: פונטים, פסי גלילה, התאמה להדפסה ואנימציות למסך הטלוויזיה -->
     <style>
         body, input, button, select, textarea {
             font-family: 'Calibri', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
         }
+        /* עיצוב פסי גלילה עדינים */
         ::-webkit-scrollbar {
             width: 8px;
             height: 8px;
@@ -94,6 +98,7 @@
         ::-webkit-scrollbar-thumb:hover {
             background: #94a3b8;
         }
+        /* פס גלילה רחב וברור יותר עבור טבלת השיבוץ היומית */
         .schedule-scroll::-webkit-scrollbar {
             height: 10px;
         }
@@ -104,6 +109,7 @@
         .schedule-scroll::-webkit-scrollbar-thumb:hover {
             background: #64748b;
         }
+        /* הסתרת כפתורים ותפריטים בעת הדפסת דף העדכונים */
         @media print {
             .no-print {
                 display: none !important;
@@ -113,6 +119,7 @@
                 color: black !important;
             }
         }
+        /* אנימציית פס התקדמות הזמן (הקו הירוק) במצב מסך טלוויזיה */
         @keyframes tvProgress {
             from { width: 0%; }
             to { width: 100%; }
@@ -122,6 +129,7 @@
             animation-timing-function: linear;
             animation-fill-mode: forwards;
         }
+        /* אנימציית כניסה חלקה בעת מעבר בין שקופיות במסך הטלוויזיה */
         @keyframes tvFadeIn {
             from { opacity: 0; transform: translateY(6px) scale(0.995); }
             to { opacity: 1; transform: translateY(0) scale(1); }
@@ -132,6 +140,7 @@
     </style>
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 antialiased min-h-screen transition-colors duration-200">
+    <!-- נקודת העיגון הראשית שבה מרונדרת כל האפליקציה -->
     <div id="root">
         <div style="min-height: 100vh; display: flex; align-items: center; justify-content: center; font-family: Calibri, sans-serif; color: #334155; font-weight: bold;">
             טוען את לוח עדכוני גן המדע...
@@ -142,11 +151,13 @@
         const { useState, useEffect, useMemo, useRef, useLayoutEffect } = React;
 
         // ==========================================
-        // Safe Storage Helpers (Sandboxed iFrame Safe)
+        // 1. מנגנון שמירה מקומית בטוחה (Local & Session Storage)
+        // מונע קריסות אם האתר רץ בתוך iFrame חסום או במצב גלישה פרטית
         // ==========================================
         const memoryStorageFallback = new Map();
         const memorySessionFallback = new Map();
 
+        // קריאת נתונים מ-localStorage עם גיבוי לזיכרון זמני
         function safeStorageGet(key) {
             try {
                 return window.localStorage.getItem(key);
@@ -155,6 +166,7 @@
             }
         }
 
+        // שמירת נתונים ב-localStorage עם גיבוי לזיכרון זמני
         function safeStorageSet(key, val) {
             try {
                 window.localStorage.setItem(key, val);
@@ -163,6 +175,7 @@
             }
         }
 
+        // קריאת נתוני סשן (כמו מצב מסך TV פעיל)
         function safeSessionGet(key) {
             try {
                 return window.sessionStorage.getItem(key);
@@ -171,6 +184,7 @@
             }
         }
 
+        // שמירת נתוני סשן
         function safeSessionSet(key, val) {
             try {
                 window.sessionStorage.setItem(key, val);
@@ -179,6 +193,7 @@
             }
         }
 
+        // מחיקת נתוני סשן
         function safeSessionRemove(key) {
             try {
                 window.sessionStorage.removeItem(key);
@@ -188,7 +203,8 @@
         }
 
         // ==========================================
-        // Error Boundary Component
+        // 2. רכיב הגנה מפני קריסות (Error Boundary)
+        // מציג מסך שגיאה ידידותי עם כפתור רענון במקום מסך לבן אם מתרחשת תקלה
         // ==========================================
         class AppErrorBoundary extends React.Component {
             constructor(props) {
@@ -224,20 +240,26 @@
         }
 
         // ==========================================
-        // Rich Text & Search Highlight Helpers
+        // 3. עיצוב טקסט עשיר והדגשת תוצאות חיפוש במודעות
+        // ממיר סימונים כמו **הדגשה**, רשימות נקודות (-), קישורים [טקסט](כתובת) וסימון מילות חיפוש
         // ==========================================
         function processRichText(text, query) {
             if (!text) return '';
+            // ניקוי תווי HTML למניעת הזרקת קוד (XSS)
             let html = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            // המרת טקסט מודגש **טקסט** לתגית <strong>
             html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+            // המרת קישורים [טקסט](URL) לקישור לחיץ שנפתח בלשונית חדשה
             html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" class="text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 underline font-bold" rel="noopener noreferrer">$1</a>');
 
+            // סימון מילות החיפוש בצהוב אם המשתמש הקליד בחיפוש
             if (query && query.trim()) {
                 const escapedQuery = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
                 const regex = new RegExp(`(${escapedQuery})`, 'gi');
                 html = html.replace(regex, '<mark class="bg-amber-200 dark:bg-amber-400 text-slate-900 rounded px-1 py-0.5 font-bold">$1</mark>');
             }
 
+            // המרת שורות שמתחילות ב- או * לרשימת תבליטים מסודרת
             const lines = html.split('\n');
             let inList = false;
             let result = '';
@@ -263,11 +285,13 @@
             return result.replace(/(<br\/>\n)$/, '');
         }
 
+        // רכיב להצגת תוכן מודעה מעוצב
         function RichTextDisplay({ text, query, className }) {
             const html = useMemo(() => processRichText(text, query), [text, query]);
             return <div className={className} dangerouslySetInnerHTML={{ __html: html }} dir="rtl" />;
         }
 
+        // רכיב להדגשת מילת חיפוש בתוך כותרת המודעה
         function HighlightText({ text, query }) {
             if (!query || !query.trim() || !text) return text;
             const escapedQuery = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -287,7 +311,7 @@
         }
 
         // ==========================================
-        // Constants & Initial Data
+        // 4. קבועים ונתוני ברירת מחדל (קטגוריות, תתי-קטגוריות ומודעות ראשוניות)
         // ==========================================
         const CATEGORIES = {
             'מתחמי הגן': { label: 'מתחמי הגן', color: '#059669', bg: '#ecfdf5', text: '#047857' },
@@ -300,8 +324,10 @@
             'מנהלה': { label: 'מנהלה', color: '#475569', bg: '#f1f5f9', text: '#1e293b' }
         };
 
+        // תתי-קטגוריות שמופיעות כאשר בוחרים בקטגוריית "מתחמי הגן"
         const GARDEN_SUBCATEGORIES = ['תפעול', 'הדרכה'];
 
+        // מודעות לדוגמה שמוצגות אם אין נתונים שמורים בענן או בזיכרון המקומי
         const INITIAL_NOTICES = [
             {
                 id: '1',
@@ -348,8 +374,9 @@
         const HEBREW_WEEKDAYS = ['יום א׳', 'יום ב׳', 'יום ג׳', 'יום ד׳', 'יום ה׳', 'יום ו׳', 'שבת'];
 
         // ==========================================
-        // Date Formatting Helpers
+        // 5. פונקציות עזר לעיבוד תאריכים (המרה, מיון וחישוב ימים יחסיים)
         // ==========================================
+        // מחזיר את התאריך של היום בפורמט YYYY-MM-DD
         function getTodayIsoString() {
             const now = new Date();
             const y = now.getFullYear();
@@ -358,6 +385,7 @@
             return `${y}-${m}-${d}`;
         }
 
+        // מפענח מחרוזת תאריך (בפורמט ISO או DD/MM) לאובייקט Date
         function parseShortageDate(dateStr) {
             if (!dateStr || typeof dateStr !== 'string') return null;
             const trimmed = dateStr.trim();
@@ -388,6 +416,7 @@
             return null;
         }
 
+        // בודק האם התאריך כבר עבר
         function isShortageDatePassed(dateStr) {
             const target = parseShortageDate(dateStr);
             if (!target) return false;
@@ -396,6 +425,7 @@
             return target < today;
         }
 
+        // מעצב תאריך לתצוגה קצרה של יום/חודש (למשל 15/12)
         function formatShortageDateDisplay(dateStr) {
             if (!dateStr) return '';
             const parsed = parseShortageDate(dateStr);
@@ -412,12 +442,14 @@
             return trimmed;
         }
 
+        // מחזיר את שם היום בשבוע בעברית מתוך תאריך
         function getShortageDayName(dateStr) {
             const parsed = parseShortageDate(dateStr);
             if (!parsed) return '';
             return HEBREW_WEEKDAYS[parsed.getDay()] || '';
         }
 
+        // מסנן תאריכים שעברו וממיין מהקרוב לרחוק
         function getActiveSortedDates(datesArray) {
             if (!Array.isArray(datesArray)) return [];
             return datesArray
@@ -430,6 +462,7 @@
                 });
         }
 
+        // מחזיר טקסט יחסי למועד הפרסום ("פורסם היום", "פורסם אתמול", "פורסם לפני X ימים")
         function getRelativeDateText(dateStr) {
             if (!dateStr) return '';
             const today = new Date();
@@ -445,10 +478,11 @@
         }
 
         // ==========================================
-        // Shift & Station Schedule Constants & Helpers
+        // 6. הגדרות ופונקציות לוח שיבוץ עמדות ומשמרות
         // ==========================================
         const DEFAULT_DAY_ID = 'day-default-1';
 
+        // שלושת תפקידי האחמ"שים הקבועים שמוצגים בסרגל העליון של הלו"ז
         const SHIFT_MANAGER_ROLES = [
             { key: 'guideManager', label: 'אחמ״ש/ית הדרכה', icon: '🔬' },
             { key: 'stewardManager', label: 'אחמ״ש/ית דיילים', icon: '👔' },
@@ -461,12 +495,14 @@
             opsManager: ''
         };
 
+        // משבצות הזמן הסטנדרטיות של יום פעילות רגיל (חצאי שעות מ-09:00 עד 16:30)
         const DEFAULT_TIME_SLOTS = [
             '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
             '12:00', '12:30', '13:00', '13:30', '14:00', '14:30',
             '15:00', '15:30', '16:00', '16:30'
         ];
 
+        // הופך תאריך ISO לתווית כגון "יום א׳ 15/12"
         function formatIsoToDayLabel(isoDate) {
             if (!isoDate) return '';
             const parsed = parseShortageDate(isoDate);
@@ -477,6 +513,7 @@
             return `${dayName} ${d}/${m}`.trim();
         }
 
+        // מחלץ תווית יום מתוך כותרת הלוח אם לא הוזן תאריך
         function extractDayLabelFromTitle(title, fallbackDate = '') {
             if (fallbackDate) {
                 const formatted = formatIsoToDayLabel(fallbackDate);
@@ -487,6 +524,7 @@
             return parts.length > 1 ? parts[parts.length - 1].trim() : title.trim();
         }
 
+        // מציע אוטומטית את התאריך של היום הבא בעת הוספת יום חדש ללו"ז
         function getNextSuggestedIsoDate(days = []) {
             let maxTime = 0;
             (days || []).forEach(d => {
@@ -510,6 +548,7 @@
             return map;
         }
 
+        // נתוני ברירת מחדל לדוגמה עבור לוח השיבוץ היומי
         const DEFAULT_SHIFT_BOARD = {
             id: DEFAULT_DAY_ID,
             date: getTodayIsoString(),
@@ -561,6 +600,7 @@
             days: [DEFAULT_SHIFT_BOARD]
         };
 
+        // מנרמל ומסדר את מבנה נתוני השיבוץ (תומך בריבוי ימים ובריבוי משמרות באותו יום)
         function normalizeScheduleData(raw) {
             if (!raw || typeof raw !== 'object') {
                 return DEFAULT_SCHEDULE_DATA;
@@ -600,6 +640,7 @@
             return DEFAULT_SCHEDULE_DATA;
         }
 
+        // מחזיר סיכום של שעות ההתחלה והסיום של משמרת (למשל "09:00-17:00")
         function getShiftTimeRangeSummary(timeSlots) {
             const slots = Array.isArray(timeSlots) && timeSlots.length > 0 ? timeSlots : DEFAULT_TIME_SLOTS;
             const firstRange = formatSlotRange(slots[0]);
@@ -609,14 +650,16 @@
             return startStr && endStr ? `${startStr}-${endStr}` : '';
         }
 
+        // ממיר שעה (למשל "09:30") למספר דקות מתחילת היום לצורך השוואת זמנים
         function parseSlotMinutes(slotStr) {
             if (!slotStr) return null;
             const startPart = String(slotStr).split('-')[0].trim();
-            const match = startPart.match(/^(\d{1,2}):(\d{2})$/);
+            const match = startPart.match(/^(\d{1,2})[:.](\d{2})$/);
             if (!match) return null;
             return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
         }
 
+        // מציג משבצת זמן כטווח מלא של חצי שעה (למשל "09:00" הופך ל-"09:00-09:30")
         function formatSlotRange(slotStr) {
             if (!slotStr) return '';
             const trimmed = String(slotStr).trim();
@@ -631,6 +674,7 @@
             return `${sh}:${sm}-${eh}:${em}`;
         }
 
+        // מוצא את האינדקס של חצי השעה הנוכחית לפי שעון המערכת
         function getCurrentHalfHourIndex(timeSlots, now = new Date()) {
             const slots = Array.isArray(timeSlots) && timeSlots.length > 0 ? timeSlots : DEFAULT_TIME_SLOTS;
             const nowMins = now.getHours() * 60 + now.getMinutes();
@@ -644,59 +688,65 @@
             return chosenIdx;
         }
 
+        // בודק האם השעה הנוכחית נמצאת בתוך טווח שעות הפעילות של המשמרת
         function isCurrentlyShiftHour(timeSlots, now = new Date()) {
             const slots = Array.isArray(timeSlots) && timeSlots.length > 0 ? timeSlots : DEFAULT_TIME_SLOTS;
             const firstMins = parseSlotMinutes(slots[0]);
-            const lastMins = parseSlotMinutes(slots[slots.length - 1]);
-            if (firstMins === null || lastMins === null) return true;
+            const lastSlot = slots[slots.length - 1];
+            const lastParts = String(lastSlot || '').split('-');
+            const lastStartMins = parseSlotMinutes(lastParts[0]);
+            const lastEndMins = lastParts[1] ? parseSlotMinutes(lastParts[1]) : (lastStartMins !== null ? lastStartMins + 30 : null);
+            if (firstMins === null || lastEndMins === null) return true;
             const nowMins = now.getHours() * 60 + now.getMinutes();
-            return nowMins >= firstMins && nowMins < (lastMins + 30);
+            return nowMins >= firstMins && nowMins < lastEndMins;
         }
 
+        // קובע האם מסך ה-TV צריך לעבור למצב לילה (כהה) מחוץ לשעות הפעילות (לפני 08:00 או אחרי סיום המשמרת)
         function shouldTvBeDarkMode(timeSlots, now = new Date()) {
             if (isCurrentlyShiftHour(timeSlots, now)) return false;
-            const hour = now.getHours();
-            return hour < 8 || hour >= 17;
+            const slots = Array.isArray(timeSlots) && timeSlots.length > 0 ? timeSlots : DEFAULT_TIME_SLOTS;
+            const lastSlot = slots[slots.length - 1];
+            const lastParts = String(lastSlot || '').split('-');
+            const lastStartMins = parseSlotMinutes(lastParts[0]);
+            const lastEndMins = lastParts[1] ? parseSlotMinutes(lastParts[1]) : (lastStartMins !== null ? lastStartMins + 30 : 17 * 60);
+            const nowMins = now.getHours() * 60 + now.getMinutes();
+            return now.getHours() < 8 || nowMins >= (lastEndMins ?? 17 * 60);
         }
 
-        function getContrastTextColor(hex) {
-            if (!hex || typeof hex !== 'string') return '#0f172a';
-            let clean = hex.replace('#', '').trim();
-            if (clean.length === 3) {
-                clean = clean.split('').map(c => c + c).join('');
+        // מאחד שמות עמדות דומים תחת קבוצה אחת (למשל "מסתובב" ו-"מסתובבת", או כל מקטעי "הדרכות קצרות")
+        function normalizeStationGroup(rawAssignment) {
+            const clean = String(rawAssignment || '').trim();
+            if (!clean || clean === 'מסתובב' || clean === 'מסתובבת' || clean === 'מסתובבים') {
+                return 'מסתובבים ברחבי המוזיאון';
             }
-            if (clean.length !== 6) return '#0f172a';
-            const r = parseInt(clean.slice(0, 2), 16);
-            const g = parseInt(clean.slice(2, 4), 16);
-            const b = parseInt(clean.slice(4, 6), 16);
+            if (clean.startsWith('מקטע') || clean.includes('הדרכות קצרות')) {
+                return 'הדרכות קצרות';
+            }
+            return clean;
+        }
+
+        // מחשב צבע טקסט ניגודי (לבן או כהה) לפי צבע הרקע של התא באקסל לקריאות מיטבית
+        function getContrastTextColor(hexColor) {
+            if (!hexColor || typeof hexColor !== 'string') return '#0f172a';
+            const hex = hexColor.replace('#', '').trim();
+            if (hex.length !== 6) return '#0f172a';
+            const r = parseInt(hex.substring(0, 2), 16);
+            const g = parseInt(hex.substring(2, 4), 16);
+            const b = parseInt(hex.substring(4, 6), 16);
             const yiq = (r * 299 + g * 587 + b * 114) / 1000;
             return yiq >= 145 ? '#0f172a' : '#ffffff';
         }
 
-        function getRoleDotClass(role) {
-            if (role === 'הדרכה') {
-                return 'bg-cyan-500';
-            }
-            return 'bg-slate-300 border border-slate-400';
-        }
-
-        function normalizeStationGroup(rawCurr) {
-            const val = String(rawCurr || '').trim();
-            if (!val || val.includes('מסתובב')) return 'מסתובבים ברחבי המוזיאון';
-            if (val.startsWith('מקטע') || val.includes('הדרכות קצרות')) return 'הדרכות קצרות';
-            if (val.includes('הפסקה')) return 'הפסקה';
-            if (val.includes('לא במשמרת') || val === '-') return 'לא במשמרת';
-            return val;
-        }
-
+        // מתאים אייקון וצבע לכל סוג שיבוץ (הפסקה, מודיעין, מופע, הדרכה, או צבע מקורי מאקסל)
         function getAssignmentBadgeStyle(val, customHex = null, highlightBreaks = true) {
             const textVal = String(val || '').trim();
+            // הדגשת הפסקות ברקע לבן ומסגרת שחורה עבה
             if (highlightBreaks && textVal.includes('הפסקה')) {
                 return {
+                    icon: '☕',
                     bg: 'bg-white',
                     text: 'text-slate-950',
                     border: 'border-black',
-                    icon: '☕',
                     inlineStyle: {
                         backgroundColor: '#ffffff',
                         color: '#09090b',
@@ -706,111 +756,77 @@
                     }
                 };
             }
+            // שימוש בצבע המקורי שיובא מקובץ ה-Excel אם קיים
             if (customHex) {
                 return {
+                    icon: '📍',
                     bg: '',
                     text: '',
                     border: 'border-black/15',
-                    icon: '📍',
                     inlineStyle: {
                         backgroundColor: customHex,
                         color: getContrastTextColor(customHex)
                     }
                 };
             }
+            if (textVal.includes('הפסקה')) {
+                return { icon: '☕', bg: 'bg-amber-100', text: 'text-amber-900', border: 'border-amber-300', inlineStyle: undefined };
+            }
+            if (textVal.includes('לא במשמרת')) {
+                return { icon: '🏠', bg: 'bg-slate-200', text: 'text-slate-600', border: 'border-slate-300', inlineStyle: undefined };
+            }
             if (textVal.includes('מודיעין') || textVal.includes('לובי')) {
-                return { bg: 'bg-sky-50', text: 'text-sky-800', border: 'border-sky-200', icon: '🛎️', inlineStyle: undefined };
+                return { icon: '🛎️', bg: 'bg-sky-100', text: 'text-sky-900', border: 'border-sky-300', inlineStyle: undefined };
             }
-            if (textVal.includes('מופע')) {
-                return { bg: 'bg-purple-50', text: 'text-purple-800', border: 'border-purple-200', icon: '🎭', inlineStyle: undefined };
+            if (textVal.includes('מופע') || textVal.includes('הדגמ')) {
+                return { icon: '🎭', bg: 'bg-purple-100', text: 'text-purple-900', border: 'border-purple-300', inlineStyle: undefined };
             }
-            if (textVal.includes('כרומטוגרפיה') || textVal.includes('מיקרוסקופ') || textVal.includes('אולטראסאט')) {
-                return { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-200', icon: '🔬', inlineStyle: undefined };
+            if (textVal.includes('הדרכ') || textVal.includes('מקטע')) {
+                return { icon: '🎤', bg: 'bg-indigo-100', text: 'text-indigo-900', border: 'border-indigo-300', inlineStyle: undefined };
             }
-            if (textVal.includes('הדרכות קצרות') || textVal.startsWith('מקטע')) {
-                return { bg: 'bg-indigo-50', text: 'text-indigo-800', border: 'border-indigo-200', icon: '⚡', inlineStyle: undefined };
+            if (textVal.includes('מסתובב')) {
+                return { icon: '🚶', bg: 'bg-teal-50', text: 'text-teal-800', border: 'border-teal-200', inlineStyle: undefined };
             }
-            if (textVal.includes('לא במשמרת') || textVal === '-') {
-                return { bg: 'bg-slate-100', text: 'text-slate-400', border: 'border-slate-200', icon: '⏸️', inlineStyle: undefined };
-            }
-            return { bg: 'bg-amber-50/70', text: 'text-amber-900', border: 'border-amber-200', icon: '🚶', inlineStyle: undefined };
+            return { icon: '🔬', bg: 'bg-emerald-100', text: 'text-emerald-900', border: 'border-emerald-300', inlineStyle: undefined };
         }
 
+        // צבע הנקודה שליד שם העובד: כחול-טורקיז למדריכים, אפור בהיר לדיילים
+        function getRoleDotClass(role) {
+            return String(role || '').includes('הדרכ')
+                ? 'bg-cyan-500'
+                : 'bg-slate-300 border border-slate-400/70';
+        }
+
+        // בודק האם עובד/ת משובצים כאחמ"ש כדי להציגם בסרגל העליון ולא ברשימת העמדות הרגילה
         function isPersonShiftManager(person, shiftManagers) {
-            if (!person || !shiftManagers) return false;
-            const personName = String(person.name || '').trim();
-            if (!personName) return false;
-            return Object.values(shiftManagers).some(managerVal => {
-                if (!managerVal) return false;
-                return String(managerVal)
-                    .split(/[,/|+&]/)
-                    .map(s => s.trim())
-                    .filter(Boolean)
-                    .some(mName => mName === personName);
-            });
+            if (!person) return false;
+            const roleStr = String(person.role || '');
+            if (roleStr.includes('אחמ"ש') || roleStr.includes('אחמ״ש')) return true;
+            if (!shiftManagers) return false;
+            const pName = String(person.name || '').trim();
+            if (!pName) return false;
+            const managers = [
+                shiftManagers.guideManager,
+                shiftManagers.stewardManager,
+                shiftManagers.opsManager
+            ].map(m => String(m || '').trim()).filter(Boolean);
+            return managers.includes(pName);
         }
 
+        // ממיין את הצוות לפי סדר ההפסקות: קודם דיילים (לפי הפסקה מוקדמת למאוחרת) ואז מדריכים
         function sortStaffByBreakOrder(staffList, timeSlots) {
-            const slots = Array.isArray(timeSlots) ? timeSlots : DEFAULT_TIME_SLOTS;
+            const slots = Array.isArray(timeSlots) ? timeSlots : [];
             const getFirstBreakIdx = (person) => {
-                for (let i = 0; i < slots.length; i++) {
-                    const val = String(person.assignments?.[slots[i]] || '');
-                    if (val.includes('הפסקה')) return i;
-                }
-                return 999;
+                const idx = slots.findIndex(s => String(person.assignments?.[s] || '').includes('הפסקה'));
+                return idx === -1 ? 999 : idx;
             };
-            return [...(staffList || [])].sort((a, b) => {
-                const roleA = a.role === 'הדרכה' ? 1 : 0;
-                const roleB = b.role === 'הדרכה' ? 1 : 0;
-                if (roleA !== roleB) return roleA - roleB;
-                const brA = getFirstBreakIdx(a);
-                const brB = getFirstBreakIdx(b);
-                if (brA !== brB) return brA - brB;
-                return String(a.name || '').localeCompare(String(b.name || ''), 'he');
-            });
+            const stewards = staffList.filter(p => !String(p.role || '').includes('הדרכ'));
+            const guides = staffList.filter(p => String(p.role || '').includes('הדרכ'));
+            const sortGroup = (arr) => [...arr].sort((a, b) => getFirstBreakIdx(a) - getFirstBreakIdx(b));
+            return [...sortGroup(stewards), ...sortGroup(guides)];
         }
 
-        function ShiftManagersBar({ shiftManagers, compact = false, lightTvMode = false }) {
-            const managers = shiftManagers || EMPTY_SHIFT_MANAGERS;
-            const hasAny = SHIFT_MANAGER_ROLES.some(r => String(managers[r.key] || '').trim());
-            if (!hasAny) return null;
-
-            return (
-                <div className={`rounded-2xl border ${
-                    lightTvMode
-                        ? 'bg-purple-50 border-purple-200 text-purple-950'
-                        : 'bg-purple-50/90 dark:bg-purple-950/40 border-purple-200 dark:border-purple-800/80 text-purple-950 dark:text-purple-100'
-                } ${compact ? 'px-3 py-1.5 mb-2' : 'px-4 py-3'} flex flex-wrap items-center justify-between gap-2 shadow-2xs`}>
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-4 w-full">
-                        <span className="text-xs font-extrabold text-purple-800 dark:text-purple-300 shrink-0">
-                            ⭐ אחמ״שים במשמרת:
-                        </span>
-                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                            {SHIFT_MANAGER_ROLES.map(({ key, label, icon }) => {
-                                const name = String(managers[key] || '').trim();
-                                if (!name) return null;
-                                return (
-                                    <div
-                                        key={key}
-                                        className={`inline-flex items-center gap-1.5 rounded-xl border ${
-                                            lightTvMode
-                                                ? 'bg-white border-purple-200 text-slate-900'
-                                                : 'bg-white dark:bg-slate-900 border-purple-200 dark:border-purple-700 text-slate-900 dark:text-white'
-                                        } px-3 py-1 text-xs font-extrabold shadow-2xs`}
-                                    >
-                                        <span>{icon}</span>
-                                        <span className="text-purple-700 dark:text-purple-300">{label}:</span>
-                                        <span>{name}</span>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                </div>
-            );
-        }
-
-        // Excel & CSV Parsing Helpers
+        // פונקציות המרה בין מספרי עמודות לאותיות אקסל (A, B, C...) ולטווחי תאים (למשל A1:P20)
         function colIndexToExcelLetter(colIdx) {
             let n = colIdx + 1;
             let str = '';
@@ -823,40 +839,287 @@
         }
 
         function excelLetterToColIndex(letters) {
-            let res = 0;
-            const upper = String(letters || '').toUpperCase();
-            for (let i = 0; i < upper.length; i++) {
-                const code = upper.charCodeAt(i);
+            const clean = String(letters || '').toUpperCase().trim();
+            let result = 0;
+            for (let i = 0; i < clean.length; i++) {
+                const code = clean.charCodeAt(i);
                 if (code < 65 || code > 90) return -1;
-                res = res * 26 + (code - 64);
+                result = result * 26 + (code - 64);
             }
-            return res - 1;
+            return result - 1;
         }
 
         function formatExcelRange(bounds) {
-            const r1 = Math.min(bounds.startRow, bounds.endRow) + 1;
-            const r2 = Math.max(bounds.startRow, bounds.endRow) + 1;
-            const c1 = colIndexToExcelLetter(Math.min(bounds.startCol, bounds.endCol));
-            const c2 = colIndexToExcelLetter(Math.max(bounds.startCol, bounds.endCol));
-            return `${c1}${r1}:${c2}${r2}`;
+            if (!bounds) return 'A1:A1';
+            const rMin = Math.min(bounds.startRow, bounds.endRow);
+            const rMax = Math.max(bounds.startRow, bounds.endRow);
+            const cMin = Math.min(bounds.startCol, bounds.endCol);
+            const cMax = Math.max(bounds.startCol, bounds.endCol);
+            return `${colIndexToExcelLetter(cMin)}${rMin + 1}:${colIndexToExcelLetter(cMax)}${rMax + 1}`;
         }
 
-        function parseExcelRangeString(rangeStr, maxRows, maxCols) {
-            const match = String(rangeStr || '').trim().toUpperCase().match(/^([A-Z]+)(\d+)\s*:\s*([A-Z]+)(\d+)$/);
+        function parseExcelRangeText(text) {
+            const match = String(text || '').trim().match(/^([A-Za-z]+)(\d+)\s*:\s*([A-Za-z]+)(\d+)$/);
             if (!match) return null;
             const c1 = excelLetterToColIndex(match[1]);
             const r1 = parseInt(match[2], 10) - 1;
             const c2 = excelLetterToColIndex(match[3]);
             const r2 = parseInt(match[4], 10) - 1;
-            if (c1 < 0 || c2 < 0 || r1 < 0 || r2 < 0) return null;
+            if (c1 < 0 || r1 < 0 || c2 < 0 || r2 < 0) return null;
+            return { startRow: r1, startCol: c1, endRow: r2, endCol: c2 };
+        }
+
+        // רכיב סרגל האחמ"שים העליון (אחמ"ש הדרכה, דיילים ותפעול)
+        function ShiftManagersBar({ shiftManagers, compact = false, lightTvMode = false }) {
+            const managers = { ...EMPTY_SHIFT_MANAGERS, ...(shiftManagers || {}) };
+            const hasAny = SHIFT_MANAGER_ROLES.some(r => String(managers[r.key] || '').trim() !== '');
+            if (!hasAny) return null;
+
+            return (
+                <div className={`grid grid-cols-1 sm:grid-cols-3 gap-2 ${compact ? 'mb-2' : 'mb-3'}`}>
+                    {SHIFT_MANAGER_ROLES.map(({ key, label, icon }) => {
+                        const val = String(managers[key] || '').trim();
+                        return (
+                            <div
+                                key={key}
+                                className={`flex items-center justify-between gap-2 rounded-2xl border ${
+                                    compact ? 'px-3 py-1.5 text-xs' : 'px-4 py-2.5 text-xs sm:text-sm'
+                                } ${
+                                    lightTvMode
+                                        ? 'bg-purple-50 border-purple-200 text-purple-950'
+                                        : 'bg-purple-50/90 dark:bg-purple-950/50 border-purple-200 dark:border-purple-800/80 text-purple-950 dark:text-purple-100'
+                                }`}
+                            >
+                                <span className="font-bold text-purple-800 dark:text-purple-300 flex items-center gap-1.5">
+                                    <span>{icon}</span>
+                                    <span>{label}:</span>
+                                </span>
+                                <span className="font-extrabold">
+                                    {val || '—'}
+                                </span>
+                            </div>
+                        );
+                    })}
+                </div>
+            );
+        }
+
+        // מזהה ומחלץ שעה מתוך תא בטבלה (תומך ב-HH:MM, HH.MM, טווחים ושעות עשרוניות מאקסל)
+        function extractTimeSlotFromCell(cell) {
+            const raw = String(cell ?? '').trim();
+            if (!raw) return null;
+
+            const timeMatch = raw.match(/(?:^|\s)(\d{1,2})[:.](\d{2})(?:\s*[-–]\s*(\d{1,2})[:.](\d{2}))?(?:\s|$)/);
+            if (timeMatch) {
+                const h1 = parseInt(timeMatch[1], 10);
+                const m1 = parseInt(timeMatch[2], 10);
+                if (h1 >= 0 && h1 <= 23 && m1 >= 0 && m1 <= 59) {
+                    const startFormatted = `${String(h1).padStart(2, '0')}:${String(m1).padStart(2, '0')}`;
+                    if (timeMatch[3] !== undefined && timeMatch[4] !== undefined) {
+                        const h2 = parseInt(timeMatch[3], 10);
+                        const m2 = parseInt(timeMatch[4], 10);
+                        if (h2 >= 0 && h2 <= 23 && m2 >= 0 && m2 <= 59) {
+                            const endFormatted = `${String(h2).padStart(2, '0')}:${String(m2).padStart(2, '0')}`;
+                            const diff = (h2 * 60 + m2) - (h1 * 60 + m1);
+                            if (diff > 0 && diff !== 30) {
+                                return `${startFormatted}-${endFormatted}`;
+                            }
+                        }
+                    }
+                    return startFormatted;
+                }
+            }
+
+            if (/^0?\.\d+$/.test(raw)) {
+                const num = parseFloat(raw);
+                if (!Number.isNaN(num) && num >= 0 && num < 1) {
+                    const totalMins = Math.round(num * 24 * 60);
+                    const hh = Math.floor(totalMins / 60) % 24;
+                    const mm = totalMins % 60;
+                    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+                }
+            }
+
+            return null;
+        }
+
+        // מייצר אוטומטית רשימת עמודות שעות לפי שעת התחלה, שעת סיום וקפיצות (כל חצי שעה / שעה)
+        function generateTimeSlotsRange(startStr = '17:00', endStr = '21:30', stepMins = 30) {
+            const startMins = parseSlotMinutes(startStr);
+            const endMins = parseSlotMinutes(endStr);
+            const step = Math.max(15, Number(stepMins) || 30);
+            if (startMins === null || endMins === null || endMins <= startMins) {
+                return ['17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00', '21:30'];
+            }
+            const result = [];
+            for (let m = startMins; m <= endMins && result.length < 32; m += step) {
+                const hh = String(Math.floor(m / 60) % 24).padStart(2, '0');
+                const mm = String(m % 60).padStart(2, '0');
+                if (step !== 30) {
+                    const nextM = m + step;
+                    const nh = String(Math.floor(nextM / 60) % 24).padStart(2, '0');
+                    const nm = String(nextM % 60).padStart(2, '0');
+                    result.push(`${hh}:${mm}-${nh}:${nm}`);
+                } else {
+                    result.push(`${hh}:${mm}`);
+                }
+            }
+            return result.length > 0 ? result : ['17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00', '21:30'];
+        }
+
+        // מנוע הפענוח המרכזי: ממיר טבלת נתונים (מאקסל/CSV/PDF/עריכה ידנית) לאובייקט לוח שיבוץ מסודר
+        function parseGridToShiftBoard(grid, titleInput, colorGrid = null, existingShiftManagers = EMPTY_SHIFT_MANAGERS) {
+            if (!Array.isArray(grid) || grid.length < 2) {
+                return { error: 'הטבלה קצרה מדי. יש להזין לפחות שורת שעות ושורת עובד/ת אחת.' };
+            }
+
+            // שלב 1: איתור אוטומטי של השורה שמכילה את שעות המשמרת
+            let bestHeaderRowIdx = -1;
+            let bestTimeColIndices = [];
+            let bestExtractedSlots = [];
+
+            grid.forEach((row, rIdx) => {
+                if (!Array.isArray(row)) return;
+                const cols = [];
+                const slots = [];
+                row.forEach((cell, cIdx) => {
+                    const slot = extractTimeSlotFromCell(cell);
+                    if (slot) {
+                        cols.push(cIdx);
+                        slots.push(slot);
+                    }
+                });
+                if (slots.length > bestExtractedSlots.length) {
+                    bestHeaderRowIdx = rIdx;
+                    bestTimeColIndices = cols;
+                    bestExtractedSlots = slots;
+                }
+            });
+
+            if (bestHeaderRowIdx === -1 || bestExtractedSlots.length === 0) {
+                return { error: 'לא זוהתה שורת שעות בטבלה (לדוגמה: 17:00, 17:30, 18:00).' };
+            }
+
+            const headerRow = grid[bestHeaderRowIdx] || [];
+            const firstTimeCol = bestTimeColIndices[0];
+            const lastTimeCol = bestTimeColIndices[bestTimeColIndices.length - 1];
+
+            // שלב 2: זיהוי עמודת שמות העובדים ועמודת התפקיד (דיילים/הדרכה)
+            const candidateColsBefore = [];
+            for (let c = 0; c < firstTimeCol; c++) candidateColsBefore.push(c);
+            const candidateColsAfter = [];
+            for (let c = lastTimeCol + 1; c < headerRow.length; c++) candidateColsAfter.push(c);
+
+            const candidateCols = candidateColsBefore.length > 0 ? candidateColsBefore : candidateColsAfter;
+            if (candidateCols.length === 0) {
+                return { error: 'לא זוהתה עמודת שמות עובדים לצד עמודות השעות.' };
+            }
+
+            let nameColIdx = candidateCols[0];
+            let roleColIdx = -1;
+
+            if (candidateCols.length >= 2) {
+                let explicitNameCol = -1;
+                let explicitRoleCol = -1;
+                candidateCols.forEach(c => {
+                    const hText = String(headerRow[c] || '').trim();
+                    if (hText.includes('שם') || hText.includes('עובד') || hText.includes('מדריכ') || hText.includes('דייל')) {
+                        explicitNameCol = c;
+                    } else if (hText.includes('תפקיד') || hText.includes('צוות') || hText.includes('סוג')) {
+                        explicitRoleCol = c;
+                    }
+                });
+
+                if (explicitNameCol !== -1) {
+                    nameColIdx = explicitNameCol;
+                    roleColIdx = explicitRoleCol !== -1 ? explicitRoleCol : candidateCols.find(c => c !== explicitNameCol) ?? -1;
+                } else {
+                    let bestScore = -1;
+                    candidateCols.forEach(c => {
+                        let score = 0;
+                        for (let r = bestHeaderRowIdx + 1; r < grid.length; r++) {
+                            const val = String(grid[r]?.[c] || '').trim();
+                            if (!val || /^\d+$/.test(val)) continue;
+                            if (val === 'דיילים' || val === 'הדרכה') continue;
+                            score += 1;
+                        }
+                        if (score > bestScore) {
+                            bestScore = score;
+                            nameColIdx = c;
+                        }
+                    });
+                    roleColIdx = candidateCols.find(c => c !== nameColIdx) ?? -1;
+                }
+            }
+
+            // שלב 3: קריאת שורות העובדים, שורות חלוקה פנימיות ואחמ"שים
+            const staff = [];
+            const detectedManagers = { ...EMPTY_SHIFT_MANAGERS, ...(existingShiftManagers || {}) };
+            let currentSectionRole = 'דיילים';
+
+            for (let r = bestHeaderRowIdx + 1; r < grid.length; r++) {
+                const row = grid[r] || [];
+                const name = String(row[nameColIdx] || '').trim();
+                if (!name) continue;
+
+                if (name === 'שם' || name === 'שם העובד/ת') continue;
+
+                const nonEmptyAssignments = bestTimeColIndices.filter(cIdx => String(row[cIdx] || '').trim() !== '').length;
+
+                // זיהוי שורת כותרת פנימית כגון "הדרכה" או "דיילים"
+                if (nonEmptyAssignments === 0 && (name.includes('הדרכ') || name.includes('דייל'))) {
+                    currentSectionRole = name.includes('הדרכ') ? 'הדרכה' : 'דיילים';
+                    continue;
+                }
+
+                // זיהוי שורות אחמ"שים מתוך הטבלה והעברתם לסרגל העליון
+                if (name.includes('אחמ"ש') || name.includes('אחמ״ש')) {
+                    const firstVal = bestTimeColIndices.map(cIdx => String(row[cIdx] || '').trim()).find(Boolean) || '';
+                    if (firstVal) {
+                        if (name.includes('הדרכ') && !detectedManagers.guideManager) detectedManagers.guideManager = firstVal;
+                        else if (name.includes('דייל') && !detectedManagers.stewardManager) detectedManagers.stewardManager = firstVal;
+                        else if (name.includes('תפעול') && !detectedManagers.opsManager) detectedManagers.opsManager = firstVal;
+                    }
+                    continue;
+                }
+
+                const rawRole = roleColIdx !== -1 ? String(row[roleColIdx] || '').trim() : '';
+                const role = rawRole
+                    ? (rawRole.includes('הדרכ') ? 'הדרכה' : 'דיילים')
+                    : currentSectionRole;
+
+                const assignments = {};
+                const assignmentColors = {};
+                bestExtractedSlots.forEach((slot, idx) => {
+                    const cIdx = bestTimeColIndices[idx];
+                    const cellVal = String(row[cIdx] || '').trim();
+                    assignments[slot] = cellVal || 'מסתובב';
+                    const hex = colorGrid?.[r]?.[cIdx] || null;
+                    if (hex) assignmentColors[slot] = hex;
+                });
+
+                staff.push({
+                    id: `staff-${r}-${Date.now()}`,
+                    name,
+                    role,
+                    assignments,
+                    assignmentColors
+                });
+            }
+
+            if (staff.length === 0) {
+                return { error: 'זוהתה שורת שעות, אך לא זוהו שורות עובדים מתחתיה. ודא ששמות העובדים מופיעים בעמודה הראשונה.' };
+            }
+
             return {
-                startRow: Math.min(r1, Math.max(0, maxRows - 1)),
-                startCol: Math.min(c1, Math.max(0, maxCols - 1)),
-                endRow: Math.min(r2, Math.max(0, maxRows - 1)),
-                endCol: Math.min(c2, Math.max(0, maxCols - 1))
+                title: String(titleInput || '').trim() || DEFAULT_SHIFT_BOARD.title,
+                timeSlots: bestExtractedSlots,
+                staff,
+                shiftManagers: detectedManagers
             };
         }
 
+        // פונקציות עזר לבחירת טווח תאים מתוך גיליון Excel וקריאת צבעי הרקע של התאים
         function detectInitialExcelBounds(sheetGrid) {
             if (!Array.isArray(sheetGrid) || sheetGrid.length === 0) {
                 return { startRow: 0, startCol: 0, endRow: 0, endCol: 0 };
@@ -921,6 +1184,7 @@
             }
         }
 
+        // ממיר טקסט CSV (מופרד בפסיקים או טאבים) למערך דו-ממדי
         function parseCsvTextToGrid(text) {
             const lines = String(text || '')
                 .replace(/\r\n/g, '\n')
@@ -948,67 +1212,10 @@
             });
         }
 
-        function parseGridToShiftBoard(grid, titleInput, colorGrid = null, existingShiftManagers = EMPTY_SHIFT_MANAGERS) {
-            if (!Array.isArray(grid) || grid.length < 2) return null;
-            const headerRow = grid[0] || [];
-            const timeColIndices = [];
-            const extractedSlots = [];
-
-            headerRow.forEach((cell, cIdx) => {
-                const match = String(cell || '').match(/(\d{1,2}:\d{2})/);
-                if (match) {
-                    timeColIndices.push(cIdx);
-                    const parts = match[1].split(':');
-                    extractedSlots.push(`${parts[0].padStart(2, '0')}:${parts[1]}`);
-                }
-            });
-
-            if (extractedSlots.length === 0) return null;
-
-            const nameColIdx = 0;
-            const roleColIdx = timeColIndices[0] > 1 ? 1 : -1;
-            const staff = [];
-
-            for (let r = 1; r < grid.length; r++) {
-                const row = grid[r] || [];
-                const name = String(row[nameColIdx] || '').trim();
-                if (!name) continue;
-
-                const rawRole = roleColIdx !== -1 ? String(row[roleColIdx] || '').trim() : '';
-                const role = rawRole.includes('הדרכ') ? 'הדרכה' : 'דיילים';
-
-                const assignments = {};
-                const assignmentColors = {};
-                extractedSlots.forEach((slot, idx) => {
-                    const cIdx = timeColIndices[idx];
-                    const cellVal = String(row[cIdx] || '').trim();
-                    assignments[slot] = cellVal || 'מסתובב';
-                    const hex = colorGrid?.[r]?.[cIdx] || null;
-                    if (hex) assignmentColors[slot] = hex;
-                });
-
-                staff.push({
-                    id: `staff-${r}-${Date.now()}`,
-                    name,
-                    role,
-                    assignments,
-                    assignmentColors
-                });
-            }
-
-            if (staff.length === 0) return null;
-
-            return {
-                title: String(titleInput || '').trim() || DEFAULT_SHIFT_BOARD.title,
-                timeSlots: extractedSlots,
-                staff,
-                shiftManagers: { ...EMPTY_SHIFT_MANAGERS, ...(existingShiftManagers || {}) }
-            };
-        }
-
         // ==========================================
-        // TV Mode Components
+        // 7. רכיבי מסך הטלוויזיה (TV Mode Components)
         // ==========================================
+        // שקופית מודעה במסך הטלוויזיה: מתאימה אוטומטית את גודל הפונט לגובה המסך
         function TvNoticeSlide({ notice, cat, currentTvIndex, formatShortageDateDisplay, getRelativeDateText }) {
             const textColRef = useRef(null);
             const titleRef = useRef(null);
@@ -1028,6 +1235,7 @@
                 return () => window.removeEventListener('resize', handleResize);
             }, []);
 
+            // אלגוריתם חיפוש בינארי שמוצא את גודל הטקסט המקסימלי שנכנס בשקופית בלי להיחתך
             useLayoutEffect(() => {
                 const col = textColRef.current;
                 if (!col) return;
@@ -1160,7 +1368,7 @@
             );
         }
 
-        // Fixed TV Slide 1: Guides & Stewards by Station & Location
+        // שקופית קבועה 1 במסך TV: הצגת המדריכים והדיילים מקובצים לפי עמדות ומיקומים בזמן אמת
         function TvScheduleStationsSlide({ shiftBoard, slideKey }) {
             const containerRef = useRef(null);
             const gridRef = useRef(null);
@@ -1185,6 +1393,7 @@
             const currentSlot = timeSlots[currentIdx] || timeSlots[0];
             const nextSlot = currentIdx + 1 < timeSlots.length ? timeSlots[currentIdx + 1] : null;
 
+            // קיבוץ אנשי הצוות לפי העמדה הנוכחית שלהם ומיון העמדות לפי סדר חשיבות
             const stationGroups = useMemo(() => {
                 const map = new Map();
                 (shiftBoard.staff || [])
@@ -1265,6 +1474,7 @@
                 });
             }, [stationGroups, resizeTick, slideKey]);
 
+            // חלוקה מאוזנת של כרטיסי העמדות לעמודות בגובה אחיד (Masonry מאוזן)
             const balancedColumns = useMemo(() => {
                 const cols = Math.max(1, layoutCfg.cols);
                 const columns = Array.from({ length: cols }, () => []);
@@ -1445,7 +1655,7 @@
             );
         }
 
-        // Fixed TV Slide 2: Full Daily Schedule Table
+        // שקופית קבועה 2 במסך TV: טבלת הלו"ז היומית המלאה של כל הצוות
         function TvScheduleTableSlide({ shiftBoard, slideKey }) {
             const timeSlots = shiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
             const highlightBreaks = shiftBoard.highlightBreaks !== false;
@@ -1581,6 +1791,7 @@
             );
         }
 
+        // סרגל תוכן העניינים הצידי במסך הטלוויזיה (מציג את רשימת השקופיות ומדגיש את השקופית הפעילה)
         function TvSidebarToc({ notices, activeIndex, onSelect }) {
             const listRef = useRef(null);
 
@@ -1647,9 +1858,11 @@
         }
 
         // ==========================================
-        // Main Application Component
+        // 8. רכיב האפליקציה הראשי (Main Application Component)
+        // מרכז את כל ניהול המצבים (State), הסנכרון לענן, והממשק המלא
         // ==========================================
         function App() {
+            // רשימת המודעות הפעילות והמאורכבות
             const [notices, setNotices] = useState(() => {
                 try {
                     const saved = safeStorageGet('garden_notices');
@@ -1659,6 +1872,7 @@
                 return INITIAL_NOTICES;
             });
 
+            // ניהול תאריכי חוסרים במשמרות
             const [shiftShortages, setShiftShortages] = useState(() => {
                 try {
                     const saved = safeStorageGet('garden_shift_shortages');
@@ -1668,7 +1882,7 @@
                 return INITIAL_SHORTAGES;
             });
 
-            // Multi-Day Shift & Station Board State
+            // נתוני לוח השיבוצים (תומך בריבוי ימים ובריבוי משמרות באותו יום)
             const [scheduleData, setScheduleData] = useState(() => {
                 try {
                     const saved = safeStorageGet('garden_shift_board');
@@ -1678,6 +1892,7 @@
                 } catch (e) {}
                 return DEFAULT_SCHEDULE_DATA;
             });
+            // מזהה היום/המשמרת הנבחרים כעת לתצוגה בלוח השיבוץ
             const [selectedScheduleDayId, setSelectedScheduleDayId] = useState(() => {
                 try {
                     const saved = safeStorageGet('garden_shift_board');
@@ -1691,25 +1906,29 @@
             });
             const [confirmDeleteDayId, setConfirmDeleteDayId] = useState(null);
 
+            // חישוב המשמרת הפעילה מתוך רשימת הימים והמשמרות
             const activeShiftBoard = useMemo(() => {
                 const days = scheduleData.days || [DEFAULT_SHIFT_BOARD];
                 return days.find(d => d.id === selectedScheduleDayId) || days[0];
             }, [scheduleData, selectedScheduleDayId]);
 
+            // איתור כל המשמרות שמתקיימות באותו התאריך של המשמרת הנבחרת (למשל בוקר + ערב)
             const sameDateShifts = useMemo(() => {
                 const days = scheduleData.days || [DEFAULT_SHIFT_BOARD];
                 if (!activeShiftBoard?.date) return [activeShiftBoard];
                 return days.filter(d => d.date === activeShiftBoard.date);
             }, [scheduleData, activeShiftBoard]);
 
+            // תתי-תצוגות בלוח השיבוץ ('tv' = השוואת חצאי שעות, 'stations' = לפי עמדות, 'table' = טבלה מלאה)
             const [scheduleSubView, setScheduleSubView] = useState('tv');
             const [selectedSlotIndex, setSelectedSlotIndex] = useState(() =>
                 getCurrentHalfHourIndex(DEFAULT_SHIFT_BOARD.timeSlots)
             );
             const [autoSyncSlot, setAutoSyncSlot] = useState(true);
+            // חלון לו"ז אישי שנפתח בעת לחיצה על שם עובד/ת
             const [selectedPersonModal, setSelectedPersonModal] = useState(null);
 
-            // Admin CSV / PDF / Image & Add-Day / Same-Day Shift Modal State
+            // מצבי חלון העריכה והייבוא מקבצים של לוח השיבוץ (אקסל / CSV / PDF / תמונה)
             const [showCsvModal, setShowCsvModal] = useState(false);
             const [csvModalMode, setCsvModalMode] = useState('edit');
             const [csvDateInput, setCsvDateInput] = useState('');
@@ -1719,11 +1938,14 @@
             const [csvShiftManagers, setCsvShiftManagers] = useState(EMPTY_SHIFT_MANAGERS);
             const [csvTitleInput, setCsvTitleInput] = useState('');
             const [csvHighlightBreaks, setCsvHighlightBreaks] = useState(true);
+            const [shiftStartHourInput, setShiftStartHourInput] = useState('17:00');
+            const [shiftEndHourInput, setShiftEndHourInput] = useState('21:30');
+            const [shiftStepMinutesInput, setShiftStepMinutesInput] = useState(30);
             const [csvError, setCsvError] = useState('');
             const [isParsingFile, setIsParsingFile] = useState(false);
             const [isDraggingScheduleFile, setIsDraggingScheduleFile] = useState(false);
 
-            // Excel Workbook & Specific Cell Range Selection State
+            // מצבי בחירת טווח תאים וגיליונות מתוך קובץ Excel שהועלה
             const [excelWorkbookData, setExcelWorkbookData] = useState(null);
             const [activeExcelSheet, setActiveExcelSheet] = useState('');
             const [excelSelection, setExcelSelection] = useState({ startRow: 0, startCol: 0, endRow: 0, endCol: 0 });
@@ -1731,6 +1953,7 @@
             const [isDraggingExcelCells, setIsDraggingExcelCells] = useState(false);
             const [showExcelCellPicker, setShowExcelCellPicker] = useState(false);
 
+            // מצבי התחברות לענן, מצב מנהל (Admin) ומצב יום/לילה (Dark Mode)
             const [isCloudConnected, setIsCloudConnected] = useState(false);
             const [isAdmin, setIsAdmin] = useState(false);
             const [darkMode, setDarkMode] = useState(() => {
@@ -1747,6 +1970,7 @@
             const [deletingNoticeId, setDeletingNoticeId] = useState(null);
             const [adminError, setAdminError] = useState('');
 
+            // החלת מצב לילה/יום על כל הדף
             useEffect(() => {
                 safeStorageSet('garden_dark_mode', JSON.stringify(darkMode));
                 if (darkMode) {
@@ -1756,6 +1980,7 @@
                 }
             }, [darkMode]);
 
+            // לשונית התצוגה הראשית ('weekly' = שבוע אחרון, 'all' = כל המודעות, 'schedule' = שיבוץ, 'archive' = ארכיון, 'tv' = מסך טלוויזיה)
             const [viewMode, setViewMode] = useState(() => {
                 try {
                     const params = new URLSearchParams(window.location.search);
@@ -1765,11 +1990,13 @@
                 } catch (e) {}
                 return 'weekly';
             });
+            // מסנני חיפוש וקטגוריות
             const [selectedCategories, setSelectedCategories] = useState([]);
             const [selectedSubCategories, setSelectedSubCategories] = useState([]);
             const [timeFilter, setTimeFilter] = useState('');
             const [searchQuery, setSearchQuery] = useState('');
 
+            // מצבי גלילה אוטומטית ושעון עבור מסך הטלוויזיה (TV Mode)
             const [currentTvIndex, setCurrentTvIndex] = useState(0);
             const [isAutoScrolling, setIsAutoScrolling] = useState(true);
             const [tvDuration, setTvDuration] = useState(25000);
@@ -1779,6 +2006,7 @@
                 [nowClock]
             );
 
+            // מצבי טופס יצירת/עריכת מודעה חדשה
             const [showFormModal, setShowFormModal] = useState(false);
             const [editingNotice, setEditingNotice] = useState(null);
             const [addingShortageType, setAddingShortageType] = useState(null);
@@ -1802,7 +2030,7 @@
                 imageUrl: ''
             });
 
-            // Automatic page refresh every 10 minutes of continuous runtime
+            // רענון אוטומטי של העמוד כל 10 דקות למניעת הצטברות זיכרון במסכי תצוגה קבועים
             useEffect(() => {
                 const AUTO_REFRESH_MS = 10 * 60 * 1000;
                 const refreshTimer = setTimeout(() => {
@@ -1818,6 +2046,7 @@
                 return () => clearTimeout(refreshTimer);
             }, [showFormModal, showCsvModal, viewMode]);
 
+            // שמירת מצב מסך TV ב-sessionStorage כדי לשמור עליו גם לאחר רענון
             useEffect(() => {
                 if (viewMode === 'tv') {
                     safeSessionSet('garden_tv_mode', 'true');
@@ -1826,7 +2055,7 @@
                 }
             }, [viewMode]);
 
-            // Firebase Realtime Sync
+            // סנכרון בזמן אמת מול מסד הנתונים בענן (Firebase Firestore)
             useEffect(() => {
                 let unsubNotices = null;
                 let unsubShortages = null;
@@ -1840,6 +2069,7 @@
                         const { collection, doc, onSnapshot } = window.firestoreTools;
                         const db = window.firebaseDb;
 
+                        // האזנה לשינויים באוסף המודעות
                         const noticesColRef = collection(db, 'clore_notices');
                         unsubNotices = onSnapshot(noticesColRef, (snapshot) => {
                             const items = [];
@@ -1854,6 +2084,7 @@
                             console.warn("Firestore notices snapshot error:", err);
                         });
 
+                        // האזנה לשינויים בחוסרי משמרות
                         const shortagesDocRef = doc(db, 'clore_settings', 'shortages');
                         unsubShortages = onSnapshot(shortagesDocRef, (docSnap) => {
                             if (docSnap.exists()) {
@@ -1863,6 +2094,7 @@
                             console.warn("Firestore shortages snapshot error:", err);
                         });
 
+                        // האזנה לשינויים בלוח השיבוץ היומי
                         const shiftBoardDocRef = doc(db, 'clore_settings', 'shift_board');
                         unsubShiftBoard = onSnapshot(shiftBoardDocRef, (docSnap) => {
                             if (docSnap.exists()) {
@@ -1889,6 +2121,7 @@
                 };
             }, []);
 
+            // גיבוי אוטומטי לזיכרון המקומי בכל שינוי בנתונים
             useEffect(() => {
                 safeStorageSet('garden_notices', JSON.stringify(notices));
             }, [notices]);
@@ -1901,6 +2134,7 @@
                 safeStorageSet('garden_shift_board', JSON.stringify(scheduleData));
             }, [scheduleData]);
 
+            // עדכון אוטומטי של חצי השעה הנוכחית בלוח השיבוץ כל 30 שניות
             useEffect(() => {
                 if (!autoSyncSlot) return;
                 const syncNow = () => {
@@ -1911,6 +2145,7 @@
                 return () => clearInterval(timer);
             }, [autoSyncSlot, activeShiftBoard.timeSlots]);
 
+            // תמיכה בהדבקת צילום מסך (Ctrl+V) ישירות לתוך לשונית לוח השיבוץ במצב מנהל
             useEffect(() => {
                 const handlePaste = (e) => {
                     if (!isAdmin || viewMode !== 'schedule') return;
@@ -1931,6 +2166,7 @@
                 return () => window.removeEventListener('paste', handlePaste);
             }, [isAdmin, viewMode]);
 
+            // ניקוי אוטומטי של תאריכי חוסרים שכבר חלפו
             useEffect(() => {
                 const pruneExpiredShortages = () => {
                     const types = ['classVisits', 'independentVisitors', 'stewards'];
@@ -1957,6 +2193,7 @@
                 return () => clearInterval(hourlyCheck);
             }, [shiftShortages]);
 
+            // סינון מודעות פעילות, מודעות בארכיון ומודעות מהשבוע האחרון
             const activeNotices = useMemo(() => notices.filter(n => !n.archived), [notices]);
             const archivedNotices = useMemo(() => notices.filter(n => n.archived), [notices]);
 
@@ -1971,6 +2208,7 @@
                 });
             }, [activeNotices]);
 
+            // חישוב רשימת המודעות הסופית להצגה לאחר הפעלת חיפוש, סינון קטגוריות ומיון מודעות נעוצות לראש הלוח
             const displayedNotices = useMemo(() => {
                 const baseList = viewMode === 'weekly' ? weeklyNotices : activeNotices;
                 return baseList.filter(notice => {
@@ -1997,6 +2235,7 @@
                 }).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
             }, [activeNotices, weeklyNotices, viewMode, selectedCategories, selectedSubCategories, timeFilter, searchQuery]);
 
+            // החלפת בחירת קטגוריות ותתי-קטגוריות בסרגל הסינון
             const toggleCategorySelection = (catKey) => {
                 setSelectedCategories(prev => {
                     const exists = prev.includes(catKey);
@@ -2018,7 +2257,7 @@
                 );
             };
 
-            // Cloud Sync Helpers
+            // פונקציות שמירה ומחיקה מול מסד הנתונים בענן (Firestore)
             const syncNoticeToCloud = async (notice) => {
                 if (!window.firebaseDb || !window.firestoreTools) return;
                 try {
@@ -2059,7 +2298,7 @@
                 }
             };
 
-            // Clock & Escape key
+            // שעון חי שמתעדכן כל שנייה
             useEffect(() => {
                 const timer = setInterval(() => {
                     setNowClock(new Date());
@@ -2067,6 +2306,10 @@
                 return () => clearInterval(timer);
             }, []);
 
+            // חישוב זמן ברמת הדקה כדי למנוע איפוס של טיימר השקופיות במסך ה-TV בכל שנייה
+            const nowMinuteBucket = Math.floor(nowClock.getTime() / 60000);
+
+            // איתור המשמרות של היום הנוכחי עבור מסך הטלוויזיה
             const todayTvShifts = useMemo(() => {
                 const days = scheduleData.days || [DEFAULT_SHIFT_BOARD];
                 const todayIso = getTodayIsoString();
@@ -2075,13 +2318,15 @@
                 return [activeShiftBoard];
             }, [scheduleData, activeShiftBoard]);
 
+            // בחירת המשמרת הפעילה כרגע לפי השעה ביום (עובר אוטומטית ממשמרת בוקר לערב)
             const activeTvShifts = useMemo(() => {
+                const checkDate = new Date(nowMinuteBucket * 60000);
                 const currentlyRunning = todayTvShifts.filter(d =>
-                    isCurrentlyShiftHour(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, nowClock)
+                    isCurrentlyShiftHour(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, checkDate)
                 );
                 if (currentlyRunning.length > 0) return currentlyRunning;
 
-                const nowMins = nowClock.getHours() * 60 + nowClock.getMinutes();
+                const nowMins = checkDate.getHours() * 60 + checkDate.getMinutes();
                 const upcoming = todayTvShifts.find(d => {
                     const firstMins = parseSlotMinutes((d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots)[0]);
                     return firstMins !== null && firstMins > nowMins;
@@ -2089,10 +2334,11 @@
                 if (upcoming) return [upcoming];
 
                 return [todayTvShifts[todayTvShifts.length - 1] || activeShiftBoard];
-            }, [todayTvShifts, activeShiftBoard, nowClock]);
+            }, [todayTvShifts, activeShiftBoard, nowMinuteBucket]);
 
             const tvShiftBoard = activeTvShifts[0] || activeShiftBoard;
 
+            // יציאה ממסך הטלוויזיה בלחיצה על מקש ESC
             useEffect(() => {
                 const handleKeyDown = (e) => {
                     if (e.key === 'Escape' && viewMode === 'tv') {
@@ -2103,17 +2349,18 @@
                 return () => window.removeEventListener('keydown', handleKeyDown);
             }, [viewMode]);
 
-            // TV Shift State & Auto Dark/Light Mode (Dark outside shift hours, returns to Light at 08:00 AM)
-            const isTvShiftActive = useMemo(
-                () => todayTvShifts.some(d => isCurrentlyShiftHour(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, nowClock)),
-                [todayTvShifts, nowClock]
-            );
-            const isTvDarkMode = useMemo(
-                () => todayTvShifts.every(d => shouldTvBeDarkMode(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, nowClock)),
-                [todayTvShifts, nowClock]
-            );
+            // בדיקה האם יש כרגע משמרת פעילה והאם להפעיל מצב כהה במסך ה-TV
+            const isTvShiftActive = useMemo(() => {
+                const checkDate = new Date(nowMinuteBucket * 60000);
+                return todayTvShifts.some(d => isCurrentlyShiftHour(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, checkDate));
+            }, [todayTvShifts, nowMinuteBucket]);
 
-            // TV Notices + Permanent Schedule Slides for all currently active shifts today
+            const isTvDarkMode = useMemo(() => {
+                const checkDate = new Date(nowMinuteBucket * 60000);
+                return todayTvShifts.every(d => shouldTvBeDarkMode(d.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots, checkDate));
+            }, [todayTvShifts, nowMinuteBucket]);
+
+            // סינון המודעות שמיועדות להצגה במסך הטלוויזיה (מהשבוע האחרון או נעוצות בתוקף)
             const tvNotices = useMemo(() => {
                 const weekAgo = new Date();
                 weekAgo.setDate(weekAgo.getDate() - 7);
@@ -2139,6 +2386,7 @@
                     .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
             }, [activeNotices]);
 
+            // בניית רשימת השקופיות המלאה למסך ה-TV: קודם 2 שקופיות השיבוץ הקבועות ואז המודעות
             const tvSlides = useMemo(() => {
                 const fixedSlides = [];
                 activeTvShifts.forEach((board, idx) => {
@@ -2165,26 +2413,32 @@
                 return [...fixedSlides, ...tvNotices];
             }, [activeTvShifts, tvNotices]);
 
+            // חישוב זמן ההצגה של כל שקופית במסך ה-TV בהתאם לאורך הטקסט שבה
+            const currentTvSlideDuration = useMemo(() => {
+                if (tvSlides.length === 0) return 22000;
+                const currentSlide = tvSlides[currentTvIndex % tvSlides.length];
+                if (!currentSlide || currentSlide.slideType) return 22000;
+                const text = `${currentSlide.title || ''} ${currentSlide.content || ''}`;
+                const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
+                return Math.min(45000, Math.max(12000, 10000 + wordCount * 350));
+            }, [tvSlides, currentTvIndex]);
+
+            // טיימר הגלילה האוטומטית: מעביר לשקופית הבאה בסיום פס ההתקדמות
             useEffect(() => {
                 if (viewMode !== 'tv' || !isTvShiftActive || !isAutoScrolling || tvSlides.length === 0) return;
 
-                const currentSlide = tvSlides[currentTvIndex % tvSlides.length];
-                let calculatedDuration = 22000;
-                if (!currentSlide?.slideType) {
-                    const text = `${currentSlide?.title || ''} ${currentSlide?.content || ''}`;
-                    const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
-                    calculatedDuration = Math.min(45000, Math.max(12000, 10000 + wordCount * 350));
-                }
-                setTvDuration(calculatedDuration);
+                setTvDuration(currentTvSlideDuration);
 
                 const timer = setTimeout(() => {
-                    setCurrentTvIndex(prev => (prev + 1) % tvSlides.length);
-                }, calculatedDuration);
+                    setCurrentTvIndex(prev => prev + 1);
+                }, currentTvSlideDuration);
 
                 return () => clearTimeout(timer);
-            }, [viewMode, isTvShiftActive, isAutoScrolling, currentTvIndex, tvSlides]);
+            }, [viewMode, isTvShiftActive, isAutoScrolling, currentTvIndex, tvSlides.length, currentTvSlideDuration]);
 
-            // Auth & Form Handlers
+            // ==========================================
+            // 9. פעולות ניהול (התחברות מנהל, יצירה/עריכה/מחיקה/ארכיון של מודעות)
+            // ==========================================
             const handleAdminLogin = (e) => {
                 e.preventDefault();
                 if (adminPassInput === '1999') {
@@ -2231,6 +2485,7 @@
                 setShowFormModal(true);
             };
 
+            // כלי עיצוב מהיר בטופס המודעה: הדגשת טקסט, הוספת נקודות והוספת קישור
             const applyBoldFormat = () => {
                 const el = contentTextareaRef.current;
                 const currentText = formData.content || '';
@@ -2332,6 +2587,7 @@
                 }, 0);
             };
 
+            // שמירת מודעה חדשה או מעודכנת וסנכרונה לענן
             const handleSaveNotice = (e) => {
                 e.preventDefault();
                 if (!formData.title.trim()) return;
@@ -2357,6 +2613,7 @@
                 setShowFormModal(false);
             };
 
+            // העברת מודעה לארכיון או שחזורה ללוח הפעיל
             const handleToggleArchive = (id, targetState) => {
                 setNotices(prev => prev.map(n => {
                     if (n.id === id) {
@@ -2368,6 +2625,7 @@
                 }));
             };
 
+            // נעיצת מודעה לראש הלוח או ביטול נעיצה
             const handleTogglePin = (id) => {
                 setNotices(prev => prev.map(n => {
                     if (n.id === id) {
@@ -2379,6 +2637,7 @@
                 }));
             };
 
+            // מחיקה סופית של מודעה מהלוח ומהענן
             const confirmDeleteNotice = () => {
                 if (deletingNoticeId) {
                     setNotices(prev => prev.filter(n => n.id !== deletingNoticeId));
@@ -2387,6 +2646,7 @@
                 }
             };
 
+            // העלאת קובץ תמונה מהמחשב והמרתו לתצוגה במודעה
             const handleImageUpload = (e) => {
                 const file = e.target.files[0];
                 if (file) {
@@ -2398,7 +2658,7 @@
                 }
             };
 
-            // Shortages Handlers
+            // ניהול תאריכי חוסרים במשמרות
             const handleSaveShortageDate = (type) => {
                 if (newShortageDate.trim() && !isShortageDatePassed(newShortageDate.trim())) {
                     const currentList = shiftShortages[type] || [];
@@ -2434,7 +2694,7 @@
             };
 
             // ==========================================
-            // Shift Board File Import / Multi-Day / Export (Admin Only)
+            // 10. פעולות ניהול לוח השיבוץ (ייבוא מקבצים, הוספת ימים ומשמרות באותו יום, עריכה וייצוא)
             // ==========================================
             const buildGridFromBoard = (board) => {
                 const slots = board.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
@@ -2464,6 +2724,7 @@
                 return colorRows;
             };
 
+            // פתיחת חלון העריכה עבור המשמרת הנוכחית
             const openCsvEditorWithBoard = (board) => {
                 setExcelWorkbookData(null);
                 setShowExcelCellPicker(false);
@@ -2472,6 +2733,10 @@
                 setCsvShiftNameInput(board.shiftName || '');
                 setCsvShiftManagers({ ...EMPTY_SHIFT_MANAGERS, ...(board.shiftManagers || {}) });
                 setCsvHighlightBreaks(board.highlightBreaks !== false);
+                const slots = board.timeSlots || DEFAULT_TIME_SLOTS;
+                setShiftStartHourInput(String(slots[0] || '09:00').split('-')[0]);
+                setShiftEndHourInput(String(slots[slots.length - 1] || '16:30').split('-')[0]);
+                setShiftStepMinutesInput(30);
                 setCsvPreviewGrid(buildGridFromBoard(board));
                 setCsvPreviewColors(buildColorGridFromBoard(board));
                 setCsvTitleInput(board.title || 'לוח שיבוץ מעודכן');
@@ -2479,6 +2744,7 @@
                 setShowCsvModal(true);
             };
 
+            // פתיחת חלון להוספת יום פעילות חדש ללו"ז
             const openAddNewScheduleDayModal = () => {
                 setExcelWorkbookData(null);
                 setShowExcelCellPicker(false);
@@ -2489,6 +2755,10 @@
                 setCsvShiftNameInput('');
                 setCsvShiftManagers({ ...EMPTY_SHIFT_MANAGERS, ...(activeShiftBoard.shiftManagers || {}) });
                 setCsvHighlightBreaks(true);
+                const slots = activeShiftBoard.timeSlots || DEFAULT_TIME_SLOTS;
+                setShiftStartHourInput(String(slots[0] || '09:00').split('-')[0]);
+                setShiftEndHourInput(String(slots[slots.length - 1] || '16:30').split('-')[0]);
+                setShiftStepMinutesInput(30);
                 setCsvTitleInput(label ? `לוח שיבוץ עמדות ומתחמים - ${label}` : 'לוח שיבוץ עמדות ומתחמים - יום חדש');
                 setCsvPreviewGrid(buildGridFromBoard(activeShiftBoard));
                 setCsvPreviewColors(buildColorGridFromBoard(activeShiftBoard));
@@ -2496,12 +2766,14 @@
                 setShowCsvModal(true);
             };
 
+            // פתיחת חלון להוספת משמרת נוספת באותו היום (למשל משמרת ערב או אירוע מיוחד)
             const openAddSameDayShiftModal = () => {
                 setExcelWorkbookData(null);
                 setShowExcelCellPicker(false);
                 const targetIso = activeShiftBoard.date || getTodayIsoString();
                 const label = formatIsoToDayLabel(targetIso);
-                const existingCount = (scheduleData.days || []).filter(d => d.date === targetIso).length;
+                const existingSameDate = (scheduleData.days || []).filter(d => d.date === targetIso);
+                const existingCount = existingSameDate.length;
                 const defaultShiftName = existingCount === 1 ? 'משמרת ערב' : `משמרת ${existingCount + 1}`;
                 setCsvModalMode('add');
                 setCsvDateInput(targetIso);
@@ -2513,11 +2785,16 @@
                         ? `לוח שיבוץ עמדות ומתחמים - ${label} (${defaultShiftName})`
                         : `לוח שיבוץ עמדות ומתחמים - ${defaultShiftName}`
                 );
-                const slots = activeShiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
+                const defaultStart = '17:00';
+                const defaultEnd = '21:30';
+                setShiftStartHourInput(defaultStart);
+                setShiftEndHourInput(defaultEnd);
+                setShiftStepMinutesInput(30);
+                const eveningSlots = generateTimeSlotsRange(defaultStart, defaultEnd, 30);
                 const starterGrid = [
-                    ['שם', 'תפקיד', ...slots.map(formatSlotRange)],
-                    ['עובד/ת 1', 'דיילים', ...slots.map(() => 'מסתובב')],
-                    ['עובד/ת 2', 'הדרכה', ...slots.map(() => 'מסתובב')]
+                    ['שם', 'תפקיד', ...eveningSlots.map(formatSlotRange)],
+                    ['עובד/ת 1', 'דיילים', ...eveningSlots.map(() => 'מסתובב')],
+                    ['עובד/ת 2', 'הדרכה', ...eveningSlots.map(() => 'מסתובב')]
                 ];
                 setCsvPreviewGrid(starterGrid);
                 setCsvPreviewColors(starterGrid.map(r => r.map(() => null)));
@@ -2525,41 +2802,72 @@
                 setShowCsvModal(true);
             };
 
+            // עדכון עמודות השעות בטבלת העריכה לפי טווח השעות שבחר המנהל
+            const handleApplyTimeRangeToGrid = (startOverride = null, endOverride = null, stepOverride = null) => {
+                const startVal = startOverride ?? shiftStartHourInput;
+                const endVal = endOverride ?? shiftEndHourInput;
+                const stepVal = stepOverride ?? shiftStepMinutesInput;
+                if (startOverride) setShiftStartHourInput(startOverride);
+                if (endOverride) setShiftEndHourInput(endOverride);
+                if (stepOverride) setShiftStepMinutesInput(stepOverride);
+
+                const newSlots = generateTimeSlotsRange(startVal, endVal, stepVal);
+                const oldHeader = csvPreviewGrid[0] || [];
+                const oldSlotMap = new Map();
+                oldHeader.forEach((cell, idx) => {
+                    const parsedSlot = extractTimeSlotFromCell(cell);
+                    if (parsedSlot) oldSlotMap.set(parsedSlot, idx);
+                });
+
+                const nextGrid = [
+                    ['שם', 'תפקיד', ...newSlots.map(formatSlotRange)]
+                ];
+                const nextColors = [
+                    new Array(newSlots.length + 2).fill(null)
+                ];
+
+                for (let r = 1; r < csvPreviewGrid.length; r++) {
+                    const row = csvPreviewGrid[r] || [];
+                    const cRow = csvPreviewColors[r] || [];
+                    const name = row[0] || `עובד/ת ${r}`;
+                    const role = row[1] || 'דיילים';
+                    const newCells = newSlots.map(slot => {
+                        const oldCol = oldSlotMap.get(slot);
+                        return oldCol !== undefined && row[oldCol] ? row[oldCol] : 'מסתובב';
+                    });
+                    const newCellColors = newSlots.map(slot => {
+                        const oldCol = oldSlotMap.get(slot);
+                        return oldCol !== undefined ? (cRow[oldCol] || null) : null;
+                    });
+                    nextGrid.push([name, role, ...newCells]);
+                    nextColors.push([null, null, ...newCellColors]);
+                }
+
+                setCsvPreviewGrid(nextGrid);
+                setCsvPreviewColors(nextColors);
+                setCsvError('');
+            };
+
+            // העתקת שמות העובדים ממשמרת קיימת באותו יום בלחיצה אחת
             const handleCopyStaffFromSameDayShift = () => {
                 const sourceBoard = (scheduleData.days || []).find(d => d.date === csvDateInput) || activeShiftBoard;
                 if (!sourceBoard || !Array.isArray(sourceBoard.staff) || sourceBoard.staff.length === 0) return;
-                const slots = sourceBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
+                const headerCols = csvPreviewGrid[0] && csvPreviewGrid[0].length > 2
+                    ? csvPreviewGrid[0].slice(2)
+                    : generateTimeSlotsRange(shiftStartHourInput, shiftEndHourInput, shiftStepMinutesInput).map(formatSlotRange);
                 const copiedGrid = [
-                    ['שם', 'תפקיד', ...slots.map(formatSlotRange)],
+                    ['שם', 'תפקיד', ...headerCols],
                     ...sourceBoard.staff.map(person => [
                         person.name,
                         person.role || 'דיילים',
-                        ...slots.map(() => 'מסתובב')
+                        ...headerCols.map(() => 'מסתובב')
                     ])
                 ];
                 setCsvPreviewGrid(copiedGrid);
                 setCsvPreviewColors(copiedGrid.map(r => r.map(() => null)));
                 setExcelWorkbookData(null);
                 setShowExcelCellPicker(false);
-            };
-
-            const buildScheduleTitleForInputs = (isoDate, shiftName) => {
-                const label = formatIsoToDayLabel(isoDate);
-                const cleanShift = String(shiftName || '').trim();
-                if (label && cleanShift) return `לוח שיבוץ עמדות ומתחמים - ${label} (${cleanShift})`;
-                if (label) return `לוח שיבוץ עמדות ומתחמים - ${label}`;
-                if (cleanShift) return `לוח שיבוץ עמדות ומתחמים - ${cleanShift}`;
-                return 'לוח שיבוץ עמדות ומתחמים';
-            };
-
-            const handleScheduleDateChange = (newIso) => {
-                setCsvDateInput(newIso);
-                setCsvTitleInput(buildScheduleTitleForInputs(newIso, csvShiftNameInput));
-            };
-
-            const handleScheduleShiftNameChange = (newShiftName) => {
-                setCsvShiftNameInput(newShiftName);
-                setCsvTitleInput(buildScheduleTitleForInputs(csvDateInput, newShiftName));
+                setCsvError('');
             };
 
             const handleSelectExcelSheet = (sheetName, wbDataOverride = null) => {
@@ -2567,228 +2875,23 @@
                 if (!wb || !wb.sheets[sheetName]) return;
                 setActiveExcelSheet(sheetName);
                 const sheetGrid = wb.sheets[sheetName];
+                const sheetColors = wb.colorSheets?.[sheetName] || [];
                 const bounds = detectInitialExcelBounds(sheetGrid);
                 setExcelSelection(bounds);
                 setExcelRangeInput(formatExcelRange(bounds));
-            };
-
-            const handleExcelRangeTextChange = (val) => {
-                setExcelRangeInput(val);
-                if (!excelWorkbookData || !activeExcelSheet) return;
-                const sheetGrid = excelWorkbookData.sheets[activeExcelSheet] || [];
-                const parsed = parseExcelRangeString(val, sheetGrid.length, sheetGrid[0]?.length || 1);
-                if (parsed) {
-                    setExcelSelection(parsed);
+                const { slicedText, slicedColors } = extractSliceFromSheetGrid(sheetGrid, bounds, sheetColors);
+                if (slicedText.length >= 2) {
+                    setCsvPreviewGrid(slicedText);
+                    setCsvPreviewColors(slicedColors);
                 }
             };
 
-            const handleConfirmExcelCellSelection = () => {
-                if (!excelWorkbookData || !activeExcelSheet) return;
-                const sheetGrid = excelWorkbookData.sheets[activeExcelSheet] || [];
-                const sheetColors = excelWorkbookData.colorSheets?.[activeExcelSheet] || [];
-                const { slicedText, slicedColors } = extractSliceFromSheetGrid(sheetGrid, excelSelection, sheetColors);
-                if (slicedText.length < 2) {
-                    setCsvError('יש לבחור טווח הכולל לפחות שורת כותרת ושורת עובד/ת אחת.');
-                    return;
-                }
-                setCsvError('');
-                setCsvPreviewGrid(slicedText);
-                setCsvPreviewColors(slicedColors);
-                const parsed = parseGridToShiftBoard(slicedText, csvTitleInput, slicedColors, csvShiftManagers);
-                if (parsed?.shiftManagers) {
-                    setCsvShiftManagers(parsed.shiftManagers);
-                }
-                setShowExcelCellPicker(false);
-            };
-
-            const handleScheduleFileUpload = async (file, forceMode = null) => {
-                if (!isAdmin || !file) return;
-                if (forceMode) {
-                    setCsvModalMode(forceMode);
-                } else if (!showCsvModal) {
-                    setCsvModalMode('edit');
-                    setCsvDateInput(activeShiftBoard.date || '');
-                }
-                setCsvError('');
-                setIsParsingFile(true);
-                setShowCsvModal(true);
-
-                try {
-                    const fileName = file.name.toLowerCase();
-                    if (
-                        fileName.endsWith('.xlsx') ||
-                        fileName.endsWith('.xls') ||
-                        fileName.endsWith('.xlsm') ||
-                        fileName.endsWith('.ods')
-                    ) {
-                        if (!window.XLSX) {
-                            setCsvError('ספריית קריאת ה-Excel עדיין נטענת, נסה שוב בעוד רגע.');
-                        } else {
-                            const arrayBuffer = await file.arrayBuffer();
-                            const workbook = window.XLSX.read(arrayBuffer, { type: 'array', cellStyles: true });
-                            const sheets = {};
-                            const colorSheets = {};
-                            workbook.SheetNames.forEach((sheetName) => {
-                                const ws = workbook.Sheets[sheetName];
-                                const ref = ws['!ref'] || 'A1:A1';
-                                const range = window.XLSX.utils.decode_range(ref);
-                                const rowCount = range.e.r + 1;
-                                const colCount = Math.max(range.e.c + 1, 1);
-
-                                const paddedRows = Array.from({ length: rowCount }, () => new Array(colCount).fill(''));
-                                const paddedColors = Array.from({ length: rowCount }, () => new Array(colCount).fill(null));
-
-                                for (let r = range.s.r; r <= range.e.r; r++) {
-                                    for (let c = range.s.c; c <= range.e.c; c++) {
-                                        const cellAddr = window.XLSX.utils.encode_cell({ r, c });
-                                        const cell = ws[cellAddr];
-                                        if (cell) {
-                                            const valStr = cell.w !== undefined ? String(cell.w) : (cell.v !== undefined ? String(cell.v) : '');
-                                            paddedRows[r][c] = valStr.trim();
-                                            paddedColors[r][c] = extractCellHexColor(cell, workbook);
-                                        }
-                                    }
-                                }
-
-                                const merges = ws['!merges'] || [];
-                                merges.forEach(({ s, e }) => {
-                                    const baseVal = paddedRows[s.r]?.[s.c] ?? '';
-                                    const baseColor = paddedColors[s.r]?.[s.c] ?? null;
-                                    for (let r = s.r; r <= e.r; r++) {
-                                        for (let c = s.c; c <= e.c; c++) {
-                                            if (paddedRows[r] && c < paddedRows[r].length) {
-                                                if (baseVal !== '' && paddedRows[r][c] === '') {
-                                                    paddedRows[r][c] = baseVal;
-                                                }
-                                                if (baseColor && !paddedColors[r][c]) {
-                                                    paddedColors[r][c] = baseColor;
-                                                }
-                                            }
-                                        }
-                                    }
-                                });
-
-                                sheets[sheetName] = paddedRows;
-                                colorSheets[sheetName] = paddedColors;
-                            });
-
-                            const wbPayload = {
-                                fileName: file.name,
-                                sheetNames: workbook.SheetNames,
-                                sheets,
-                                colorSheets
-                            };
-                            setExcelWorkbookData(wbPayload);
-                            const firstSheet = workbook.SheetNames[0];
-                            handleSelectExcelSheet(firstSheet, wbPayload);
-                            setShowExcelCellPicker(true);
-                        }
-                    } else if (fileName.endsWith('.csv') || fileName.endsWith('.tsv') || fileName.endsWith('.txt')) {
-                        const text = await file.text();
-                        const grid = parseCsvTextToGrid(text);
-                        if (grid.length < 2) {
-                            setCsvError('הקובץ ריק או אינו מכיל שורות תקינות.');
-                        } else {
-                            setCsvPreviewGrid(grid);
-                            setCsvPreviewColors(grid.map(r => r.map(() => null)));
-                            const parsed = parseGridToShiftBoard(grid, csvTitleInput, null, csvShiftManagers);
-                            if (parsed?.shiftManagers) setCsvShiftManagers(parsed.shiftManagers);
-                        }
-                    } else if (fileName.endsWith('.pdf')) {
-                        if (!window.pdfjsLib) {
-                            setCsvError('ספריית קריאת ה-PDF עדיין נטענת.');
-                        } else {
-                            const arrayBuffer = await file.arrayBuffer();
-                            const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-                            let extractedText = '';
-                            for (let p = 1; p <= pdf.numPages; p++) {
-                                const page = await pdf.getPage(p);
-                                const content = await page.getTextContent();
-                                extractedText += content.items.map(item => item.str).join(' ') + '\n';
-                            }
-                            const grid = parseCsvTextToGrid(extractedText);
-                            if (grid.length < 2) {
-                                setCsvError('לא הצלחנו לחלץ טבלה מתוך קובץ ה-PDF.');
-                            } else {
-                                setCsvPreviewGrid(grid);
-                                setCsvPreviewColors(grid.map(r => r.map(() => null)));
-                            }
-                        }
-                    } else if (file.type.startsWith('image/')) {
-                        if (!window.Tesseract) {
-                            setCsvError('ספריית זיהוי התמונה (OCR) עדיין נטענת.');
-                        } else {
-                            const result = await window.Tesseract.recognize(file, 'heb+eng');
-                            const grid = parseCsvTextToGrid(result?.data?.text || '');
-                            if (grid.length < 2) {
-                                setCsvError('לא זוהו מספיק שורות טבלה בתמונה.');
-                            } else {
-                                setCsvPreviewGrid(grid);
-                                setCsvPreviewColors(grid.map(r => r.map(() => null)));
-                            }
-                        }
-                    } else {
-                        setCsvError('פורמט קובץ לא נתמך. אנא העלה Excel, CSV, PDF או תמונה.');
-                    }
-                } catch (err) {
-                    setCsvError(err?.message || 'שגיאה בקריאת הקובץ.');
-                } finally {
-                    setIsParsingFile(false);
-                }
-            };
-
-            const handleUpdateCsvCell = (rIdx, cIdx, val) => {
-                setCsvPreviewGrid(prev =>
-                    prev.map((row, r) => (r === rIdx ? row.map((c, cI) => (cI === cIdx ? val : c)) : row))
-                );
-            };
-
-            const handleRemoveCsvRow = (rIdx) => {
-                setCsvPreviewGrid(prev => prev.filter((_, idx) => idx !== rIdx));
-                setCsvPreviewColors(prev => prev.filter((_, idx) => idx !== rIdx));
-            };
-
-            const handleAddCsvRow = () => {
-                const colLen = csvPreviewGrid[0]?.length || (DEFAULT_SHIFT_BOARD.timeSlots.length + 2);
-                const newRow = Array.from({ length: colLen }, (_, idx) => {
-                    if (idx === 0) return 'עובד/ת חדש/ה';
-                    if (idx === 1) return 'דיילים';
-                    return 'מסתובב';
-                });
-                setCsvPreviewGrid(prev => [...prev, newRow]);
-                setCsvPreviewColors(prev => [...prev, Array.from({ length: colLen }, () => null)]);
-            };
-
-            const handleExportShiftBoardCsv = () => {
-                const lines = csvPreviewGrid.map(row => row.map(cell => `"${String(cell || '').replace(/"/g, '""')}"`).join(','));
-                const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `shift-schedule-${csvDateInput || 'board'}.csv`;
-                a.click();
-                URL.revokeObjectURL(url);
-            };
-
-            const handleResetDefaultShiftBoard = () => {
-                setCsvDateInput(DEFAULT_SHIFT_BOARD.date);
-                setCsvShiftNameInput('');
-                setCsvTitleInput(DEFAULT_SHIFT_BOARD.title);
-                setCsvShiftManagers({ ...DEFAULT_SHIFT_BOARD.shiftManagers });
-                setCsvHighlightBreaks(true);
-                setCsvPreviewGrid(buildGridFromBoard(DEFAULT_SHIFT_BOARD));
-                setCsvPreviewColors(buildColorGridFromBoard(DEFAULT_SHIFT_BOARD));
-                setExcelWorkbookData(null);
-                setShowExcelCellPicker(false);
-                setCsvError('');
-            };
-
+            // מחיקת יום או משמרת מהלו"ז
             const handleDeleteScheduleDay = (dayId) => {
                 const remaining = (scheduleData.days || []).filter(d => d.id !== dayId);
                 if (remaining.length === 0) return;
                 const nextActiveId = remaining[0].id;
                 const nextSchedule = {
-                    ...scheduleData,
                     revision: Date.now(),
                     activeDayId: nextActiveId,
                     days: remaining
@@ -2799,6 +2902,188 @@
                 syncShiftBoardToCloud(nextSchedule);
             };
 
+            const handleScheduleDateChange = (newIsoDate) => {
+                setCsvDateInput(newIsoDate);
+                const dayLabel = formatIsoToDayLabel(newIsoDate);
+                const shiftSuffix = csvShiftNameInput.trim() ? ` (${csvShiftNameInput.trim()})` : '';
+                if (dayLabel) {
+                    setCsvTitleInput(`לוח שיבוץ עמדות ומתחמים - ${dayLabel}${shiftSuffix}`);
+                }
+            };
+
+            const handleScheduleShiftNameChange = (newShiftName) => {
+                setCsvShiftNameInput(newShiftName);
+                const dayLabel = formatIsoToDayLabel(csvDateInput);
+                const cleanShift = newShiftName.trim();
+                const shiftSuffix = cleanShift ? ` (${cleanShift})` : '';
+                if (dayLabel) {
+                    setCsvTitleInput(`לוח שיבוץ עמדות ומתחמים - ${dayLabel}${shiftSuffix}`);
+                } else if (cleanShift) {
+                    setCsvTitleInput(`לוח שיבוץ עמדות ומתחמים - ${cleanShift}`);
+                }
+            };
+
+            const handleExcelRangeTextChange = (val) => {
+                setExcelRangeInput(val);
+                const parsed = parseExcelRangeText(val);
+                if (parsed && excelWorkbookData && activeExcelSheet) {
+                    const sheetGrid = excelWorkbookData.sheets[activeExcelSheet] || [];
+                    const maxR = Math.max(0, sheetGrid.length - 1);
+                    const maxC = Math.max(0, (sheetGrid[0]?.length || 1) - 1);
+                    const clamped = {
+                        startRow: Math.min(parsed.startRow, maxR),
+                        startCol: Math.min(parsed.startCol, maxC),
+                        endRow: Math.min(parsed.endRow, maxR),
+                        endCol: Math.min(parsed.endCol, maxC)
+                    };
+                    setExcelSelection(clamped);
+                }
+            };
+
+            const handleConfirmExcelCellSelection = () => {
+                if (!excelWorkbookData || !activeExcelSheet) return;
+                const sheetGrid = excelWorkbookData.sheets[activeExcelSheet] || [];
+                const sheetColors = excelWorkbookData.colorSheets?.[activeExcelSheet] || [];
+                const { slicedText, slicedColors } = extractSliceFromSheetGrid(sheetGrid, excelSelection, sheetColors);
+                if (slicedText.length >= 2) {
+                    setCsvPreviewGrid(slicedText);
+                    setCsvPreviewColors(slicedColors);
+                    setShowExcelCellPicker(false);
+                    setCsvError('');
+                } else {
+                    setCsvError('יש לבחור טווח של לפחות שורת שעות ושורת עובד/ת אחת.');
+                }
+            };
+
+            // קריאה ופענוח של קובץ שיבוץ שהועלה (Excel, CSV, PDF או תמונה עם OCR)
+            const handleScheduleFileUpload = async (file) => {
+                if (!file) return;
+                if (!showCsvModal) {
+                    openCsvEditorWithBoard(activeShiftBoard);
+                }
+                setCsvError('');
+                setIsParsingFile(true);
+                const fileName = (file.name || '').toLowerCase();
+
+                try {
+                    if (/\.(xlsx|xls|xlsm|ods)$/.test(fileName)) {
+                        if (!window.XLSX) throw new Error('ספריית Excel לא נטענה');
+                        const buffer = await file.arrayBuffer();
+                        const wb = window.XLSX.read(buffer, { type: 'array', cellStyles: true });
+                        const sheets = {};
+                        const colorSheets = {};
+                        wb.SheetNames.forEach(name => {
+                            const ws = wb.Sheets[name];
+                            const rows = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+                            const colCount = rows.reduce((m, r) => Math.max(m, r.length), 0);
+                            const normalizedRows = rows.map(r => {
+                                const padded = [...r];
+                                while (padded.length < colCount) padded.push('');
+                                return padded.map(v => String(v ?? '').trim());
+                            });
+                            const colors = normalizedRows.map((r, rIdx) =>
+                                r.map((_, cIdx) => {
+                                    const addr = window.XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
+                                    return extractCellHexColor(ws[addr]);
+                                })
+                            );
+                            sheets[name] = normalizedRows;
+                            colorSheets[name] = colors;
+                        });
+                        const wbData = { fileName: file.name, sheetNames: wb.SheetNames, sheets, colorSheets };
+                        setExcelWorkbookData(wbData);
+                        setShowExcelCellPicker(true);
+                        if (wb.SheetNames.length > 0) {
+                            handleSelectExcelSheet(wb.SheetNames[0], wbData);
+                        }
+                    } else if (/\.(csv|txt)$/.test(fileName)) {
+                        const text = await file.text();
+                        const grid = parseCsvTextToGrid(text);
+                        setExcelWorkbookData(null);
+                        setShowExcelCellPicker(false);
+                        setCsvPreviewGrid(grid);
+                        setCsvPreviewColors(grid.map(r => r.map(() => null)));
+                    } else if (fileName.endsWith('.pdf')) {
+                        if (!window.pdfjsLib) throw new Error('ספריית PDF לא נטענה');
+                        const buffer = await file.arrayBuffer();
+                        const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+                        const linesMap = new Map();
+                        for (let p = 1; p <= pdf.numPages; p++) {
+                            const page = await pdf.getPage(p);
+                            const content = await page.getTextContent();
+                            content.items.forEach(item => {
+                                const yKey = `${p}-${Math.round((item.transform?.[5] || 0) / 6) * 6}`;
+                                if (!linesMap.has(yKey)) linesMap.set(yKey, []);
+                                linesMap.get(yKey).push({ x: item.transform?.[4] || 0, str: item.str });
+                            });
+                        }
+                        const grid = Array.from(linesMap.values()).map(items =>
+                            items.sort((a, b) => b.x - a.x).map(i => i.str.trim()).filter(Boolean)
+                        ).filter(r => r.length > 1);
+                        setExcelWorkbookData(null);
+                        setShowExcelCellPicker(false);
+                        setCsvPreviewGrid(grid);
+                        setCsvPreviewColors(grid.map(r => r.map(() => null)));
+                    } else if (file.type?.startsWith('image/')) {
+                        if (!window.Tesseract) throw new Error('ספריית זיהוי תמונה (OCR) לא נטענה');
+                        const res = await window.Tesseract.recognize(file, 'heb+eng');
+                        const grid = parseCsvTextToGrid(res?.data?.text || '');
+                        setExcelWorkbookData(null);
+                        setShowExcelCellPicker(false);
+                        setCsvPreviewGrid(grid);
+                        setCsvPreviewColors(grid.map(r => r.map(() => null)));
+                    } else {
+                        setCsvError('פורמט קובץ לא נתמך. אנא העלה Excel, CSV, PDF או תמונה.');
+                    }
+                } catch (err) {
+                    setCsvError(`שגיאה בקריאת הקובץ: ${err?.message || 'שגיאה לא ידועה'}`);
+                } finally {
+                    setIsParsingFile(false);
+                }
+            };
+
+            // ייצוא לוח השיבוץ הקיים לקובץ CSV להורדה
+            const handleExportShiftBoardCsv = () => {
+                const csvContent = '\uFEFF' + csvPreviewGrid
+                    .map(row => row.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
+                    .join('\n');
+                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `shift_schedule_${csvDateInput || 'board'}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+            };
+
+            const handleUpdateCsvCell = (rIdx, cIdx, val) => {
+                setCsvPreviewGrid(prev => prev.map((row, r) =>
+                    r === rIdx ? row.map((cell, c) => (c === cIdx ? val : cell)) : row
+                ));
+            };
+
+            const handleRemoveCsvRow = (rIdx) => {
+                setCsvPreviewGrid(prev => prev.filter((_, r) => r !== rIdx));
+                setCsvPreviewColors(prev => prev.filter((_, r) => r !== rIdx));
+            };
+
+            const handleAddCsvRow = () => {
+                const colCount = csvPreviewGrid[0]?.length || 10;
+                const newRow = [`עובד/ת ${csvPreviewGrid.length}`, 'דיילים', ...new Array(Math.max(0, colCount - 2)).fill('מסתובב')];
+                setCsvPreviewGrid(prev => [...prev, newRow]);
+                setCsvPreviewColors(prev => [...prev, new Array(colCount).fill(null)]);
+            };
+
+            const handleResetDefaultShiftBoard = () => {
+                setExcelWorkbookData(null);
+                setShowExcelCellPicker(false);
+                setCsvPreviewGrid(buildGridFromBoard(DEFAULT_SHIFT_BOARD));
+                setCsvPreviewColors(buildColorGridFromBoard(DEFAULT_SHIFT_BOARD));
+                setCsvShiftManagers({ ...DEFAULT_SHIFT_BOARD.shiftManagers });
+                setCsvError('');
+            };
+
+            // בדיקה אוטומטית והתראה אם עובד/ת שובצו ליותר מחצי שעה הפסקה בלו"ז
             const csvLongBreakWarnings = useMemo(() => {
                 if (!Array.isArray(csvPreviewGrid) || csvPreviewGrid.length < 2) return [];
                 const header = csvPreviewGrid[0] || [];
@@ -2820,6 +3105,7 @@
                 return warnings;
             }, [csvPreviewGrid]);
 
+            // שמירת לוח השיבוץ הערוך והפצתו בזמן אמת לכל המסכים בענן
             const handleApplyCsvToBoard = () => {
                 let gridToUse = csvPreviewGrid;
                 let colorsToUse = csvPreviewColors;
@@ -2833,8 +3119,8 @@
                 }
 
                 const parsed = parseGridToShiftBoard(gridToUse, csvTitleInput, colorsToUse, csvShiftManagers);
-                if (!parsed) {
-                    setCsvError('לא זוהו נתוני שיבוץ תקינים. ודא שקיימת שורת שעות (למשל 09:00, 09:30) ושורות עובדים.');
+                if (!parsed || parsed.error) {
+                    setCsvError(parsed?.error || 'לא זוהו נתוני שיבוץ תקינים. ודא שקיימת שורת שעות (למשל 17:00, 17:30) ושורות עובדים.');
                     return;
                 }
 
@@ -2868,7 +3154,7 @@
                 setShowCsvModal(false);
             };
 
-            // Active Schedule Computed Values
+            // חישובי נתונים לתצוגת לוח השיבוץ הפעיל כעת
             const timeSlots = activeShiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
             const activeHighlightBreaks = activeShiftBoard.highlightBreaks !== false;
             const safeSlotIdx = Math.max(0, Math.min(timeSlots.length - 1, selectedSlotIndex));
@@ -2920,9 +3206,12 @@
                 });
             }, [regularActiveStaff, activeSlot, nextSlot]);
 
+            // ==========================================
+            // 11. רינדור ממשק המשתמש (JSX)
+            // ==========================================
             return (
                 <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors">
-                    {/* Top Sticky Header */}
+                    {/* סרגל ניווט עליון קבוע (כותרת, חיווי ענן, מצב לילה, מעבר למסך TV והתחברות מנהל) */}
                     <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 shadow-2xs no-print transition-colors">
                         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
                             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -2948,6 +3237,7 @@
                             </div>
 
                             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                                {/* כפתור החלפה בין מצב יום למצב לילה */}
                                 <button
                                     type="button"
                                     onClick={() => setDarkMode(prev => !prev)}
@@ -2957,6 +3247,7 @@
                                     {darkMode ? '☀️' : '🌙'}
                                 </button>
 
+                                {/* כפתור מעבר לתצוגת מסך מלא לטלוויזיה */}
                                 <button
                                     type="button"
                                     onClick={() => setViewMode('tv')}
@@ -2967,6 +3258,7 @@
                                     <span className="hidden sm:inline">מסך TV</span>
                                 </button>
 
+                                {/* כפתור כניסה או יציאה ממצב עריכת מנהל */}
                                 {isAdmin ? (
                                     <button
                                         type="button"
@@ -2991,7 +3283,7 @@
                     </header>
 
                     <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-                        {/* Main Navigation Tabs */}
+                        {/* סרגל לשוניות הניווט הראשיות (מודעות מהשבוע האחרון, כל המודעות, שיבוץ למשמרת, ארכיון) */}
                         {viewMode !== 'tv' && (
                             <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm mb-6 no-print transition-colors">
                                 <div className="flex flex-wrap items-center gap-2">
@@ -3043,6 +3335,7 @@
                                     )}
                                 </div>
 
+                                {/* כפתור הוספת מודעה חדשה (מוצג למנהלים בלבד) */}
                                 {isAdmin && (
                                     <button
                                         onClick={() => handleOpenForm()}
@@ -3056,7 +3349,7 @@
                         )}
 
                         {/* ==============================================
-                            TAB: SHIFT & STATION BOARD ("שיבוץ למשמרת")
+                            מסך 1: לוח שיבוץ עמדות ומשמרות ("שיבוץ למשמרת")
                            ============================================== */}
                         {viewMode === 'schedule' && (
                             <div
@@ -3077,7 +3370,7 @@
                                     isAdmin && isDraggingScheduleFile ? 'ring-4 ring-emerald-500/60' : ''
                                 }`}
                             >
-                                {/* Multi-Day & Same-Day Shifts Bar */}
+                                {/* סרגל בחירת ימים ומשמרות בלו"ז + כפתורי עריכה והוספה למנהל */}
                                 <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <span className="text-xs font-extrabold text-slate-500 dark:text-slate-400 px-1">
@@ -3133,6 +3426,16 @@
                                         <div className="flex flex-wrap items-center gap-2">
                                             <button
                                                 type="button"
+                                                onClick={() => openCsvEditorWithBoard(activeShiftBoard)}
+                                                className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 text-xs font-extrabold px-3.5 py-2 rounded-xl transition inline-flex items-center gap-1.5"
+                                                title="עריכת המשמרת המוצגת או ייבוא מקובץ"
+                                            >
+                                                <span>✏️</span>
+                                                <span>ערוך / ייבא שיבוץ</span>
+                                            </button>
+
+                                            <button
+                                                type="button"
                                                 onClick={openAddSameDayShiftModal}
                                                 className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold px-3.5 py-2 rounded-xl shadow-sm transition inline-flex items-center gap-1.5"
                                                 title="הוספת משמרת נוספת (כגון ערב או אירוע מיוחד) לאותו תאריך"
@@ -3186,7 +3489,7 @@
                                     )}
                                 </div>
 
-                                {/* Schedule Header & Time Navigator */}
+                                {/* כותרת הלוח והחלפה בין משמרות שונות של אותו היום */}
                                 <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                                     <div>
                                         <div className="flex flex-wrap items-center gap-2 mb-1">
@@ -3239,7 +3542,7 @@
                                     </div>
                                 </div>
 
-                                {/* Sub-view Switcher */}
+                                {/* בחירת תת-תצוגה בלוח השיבוצים (עמדות וזמן אמת / לפי עמדות ומקומות / טבלת לו"ז מלאה) */}
                                 <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <button
@@ -3281,7 +3584,7 @@
                                     </span>
                                 </div>
 
-                                {/* Sub-view 1: Real-Time Current & Next Half-Hour Comparison */}
+                                {/* תת-תצוגה 1: השוואה בין חצי השעה הנוכחית לחצי השעה הבאה */}
                                 {scheduleSubView === 'tv' && (
                                     !isShiftActiveNow && autoSyncSlot ? (
                                         <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 border border-slate-200 dark:border-slate-800 text-center shadow-sm">
@@ -3373,7 +3676,7 @@
                                     )
                                 )}
 
-                                {/* Sub-view 2: Grouped by Stations & Locations */}
+                                {/* תת-תצוגה 2: קיבוץ אנשי הצוות לפי עמדות ומקומות */}
                                 {scheduleSubView === 'stations' && (
                                     !isShiftActiveNow && autoSyncSlot ? (
                                         <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 border border-slate-200 dark:border-slate-800 text-center shadow-sm">
@@ -3482,7 +3785,7 @@
                                     )
                                 )}
 
-                                {/* Sub-view 3: Full Daily Schedule Matrix */}
+                                {/* תת-תצוגה 3: טבלת לו"ז יומית מלאה עם גלילה אופקית ועמודה ראשונה נעוצה */}
                                 {scheduleSubView === 'table' && (
                                     <div className="space-y-4">
                                         <ShiftManagersBar shiftManagers={activeShiftBoard.shiftManagers} />
@@ -3606,7 +3909,9 @@
                             </div>
                         )}
 
-                        {/* Filters Bar */}
+                        {/* ==============================================
+                            סרגל חיפוש וסינון מודעות לפי קטגוריה ותת-קטגוריה
+                           ============================================== */}
                         {(viewMode === 'weekly' || viewMode === 'all') && (
                             <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 mb-6 flex flex-col gap-4 no-print transition-colors">
                                 <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
@@ -3697,6 +4002,7 @@
                                         })}
                                     </div>
 
+                                    {/* תתי-קטגוריות (תפעול / הדרכה) מופיעות כאשר מסמנים את "מתחמי הגן" */}
                                     {selectedCategories.includes('מתחמי הגן') && (
                                         <div className="flex flex-wrap items-center gap-2 mt-1 pr-3 border-r-2 border-emerald-500">
                                             <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
@@ -3725,7 +4031,7 @@
                             </div>
                         )}
 
-                        {/* Archive Mode Banner */}
+                        {/* באנר הסבר במצב תצוגת ארכיון */}
                         {viewMode === 'archive' && (
                             <div className="bg-slate-800 dark:bg-slate-900 border border-slate-700 text-white p-4 rounded-2xl mb-6 flex items-center justify-between no-print">
                                 <div className="flex items-center gap-3">
@@ -3741,7 +4047,9 @@
                             </div>
                         )}
 
-                        {/* Notices Masonry Grid */}
+                        {/* ==============================================
+                            רשת כרטיסיות המודעות (Masonry Grid)
+                           ============================================== */}
                         {(viewMode === 'weekly' || viewMode === 'all' || viewMode === 'archive') && (
                             (() => {
                                 const list = viewMode === 'archive' ? archivedNotices : displayedNotices;
@@ -3826,6 +4134,7 @@
                                                             </div>
                                                         )}
 
+                                                        {/* כותרת תחתונה של הכרטיסייה: תאריכים וכפתורי ניהול (נעיצה, עריכה, ארכיון ומחיקה) */}
                                                         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-400 dark:text-slate-500">
                                                             <div>
                                                                 <span>תאריך: <span dir="ltr">{formatShortageDateDisplay(notice.createdAt)}</span></span>
@@ -3897,7 +4206,8 @@
                     </main>
 
                     {/* ==========================================
-                        FULL SCREEN TV MODE OVERLAY
+                        מסך 2: תצוגת מסך מלא לטלוויזיה (FULL SCREEN TV MODE)
+                        מציגה בסבב אוטומטי את העמדות הפעילות, טבלת הלו"ז והמודעות השוטפות
                        ========================================== */}
                     {viewMode === 'tv' && (
                         <div
@@ -3908,7 +4218,7 @@
                             }`}
                             dir="rtl"
                         >
-                            {/* TV Top Header */}
+                            {/* כותרת עליונה ושעון חי במסך הטלוויזיה */}
                             <div
                                 className={`flex items-center justify-between border-b pb-3 shrink-0 transition-colors duration-500 ${
                                     isTvDarkMode
@@ -3949,7 +4259,7 @@
                                 </div>
                             </div>
 
-                            {/* Progress Bar (Only shown during active shift hours when notices/slides rotate) */}
+                            {/* פס התקדמות הזמן הירוק שמציין מתי השקופית תתחלף אוטומטית */}
                             {isTvShiftActive && tvSlides.length > 0 && isAutoScrolling && (
                                 <div className="w-full h-1.5 bg-slate-300 rounded-full overflow-hidden mt-3 shrink-0">
                                     <div
@@ -3960,7 +4270,7 @@
                                 </div>
                             )}
 
-                            {/* Main Display Area */}
+                            {/* אזור התצוגה המרכזי של השקופיות במסך הטלוויזיה */}
                             <div className="flex-1 min-h-0 flex items-center justify-center my-4 overflow-hidden">
                                 {!isTvShiftActive ? (
                                     <div
@@ -4030,7 +4340,7 @@
                                 )}
                             </div>
 
-                            {/* TV Footer Controls (Hidden when "להתראות לכולם" is displayed so nothing cycles) */}
+                            {/* כפתורי שליטה תחתונים במסך הטלוויזיה (הקודם / השהה-המשך / הבא) */}
                             {isTvShiftActive && tvSlides.length > 0 && (
                                 <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-300 pt-3 shrink-0">
                                     <div className="flex items-center gap-2">
@@ -4084,7 +4394,7 @@
                     )}
 
                     {/* ==========================================
-                        PERSONAL EMPLOYEE DAILY SCHEDULE MODAL
+                        חלון קופץ 1: הלו"ז היומי האישי של עובד/ת בלחיצה על שמם
                        ========================================== */}
                     {selectedPersonModal && (
                         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" dir="rtl">
@@ -4151,7 +4461,7 @@
                     )}
 
                     {/* ==========================================
-                        ADMIN SCHEDULE IMPORT / ADD DAY / CELL PICKER MODAL
+                        חלון קופץ 2: עריכת שיבוץ, הוספת משמרת וייבוא מקובץ Excel/CSV/PDF/תמונה (מנהלים בלבד)
                        ========================================== */}
                     {isAdmin && showCsvModal && (
                         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" dir="rtl">
@@ -4242,7 +4552,66 @@
                                     </div>
                                 </div>
 
-                                {/* Shift Managers Fixed 3-Role Input Bar */}
+                                {/* מחולל טווח שעות מהיר (בוקר / ערב / מותאם אישית) */}
+                                {!(excelWorkbookData && showExcelCellPicker) && (
+                                    <div className="mb-3 p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/80 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="text-xs font-extrabold text-emerald-900 dark:text-emerald-200">
+                                                🕒 הגדרת שעות המשמרת:
+                                            </span>
+                                            <div className="inline-flex items-center gap-1.5 text-xs font-bold">
+                                                <span className="text-slate-600 dark:text-slate-300">מ-</span>
+                                                <input
+                                                    type="time"
+                                                    value={shiftStartHourInput}
+                                                    onChange={(e) => setShiftStartHourInput(e.target.value)}
+                                                    className="bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-lg px-2 py-1 font-mono font-bold text-slate-900 dark:text-white"
+                                                />
+                                                <span className="text-slate-600 dark:text-slate-300">עד</span>
+                                                <input
+                                                    type="time"
+                                                    value={shiftEndHourInput}
+                                                    onChange={(e) => setShiftEndHourInput(e.target.value)}
+                                                    className="bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-lg px-2 py-1 font-mono font-bold text-slate-900 dark:text-white"
+                                                />
+                                                <select
+                                                    value={shiftStepMinutesInput}
+                                                    onChange={(e) => setShiftStepMinutesInput(Number(e.target.value))}
+                                                    className="bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-lg px-2 py-1 font-bold text-slate-800 dark:text-slate-100"
+                                                >
+                                                    <option value={30}>כל חצי שעה</option>
+                                                    <option value={60}>כל שעה</option>
+                                                </select>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleApplyTimeRangeToGrid()}
+                                                    className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1 rounded-lg font-extrabold transition shadow-2xs"
+                                                >
+                                                    עדכן עמודות שעות
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleApplyTimeRangeToGrid('09:00', '16:30', 30)}
+                                                className="text-[11px] font-bold bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 px-2.5 py-1 rounded-lg"
+                                            >
+                                                ☀️ בוקר (09:00–16:30)
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleApplyTimeRangeToGrid('17:00', '21:30', 30)}
+                                                className="text-[11px] font-bold bg-purple-100 dark:bg-purple-950/80 hover:bg-purple-200 text-purple-900 dark:text-purple-200 border border-purple-300 dark:border-purple-700 px-2.5 py-1 rounded-lg"
+                                            >
+                                                🌙 ערב (17:00–21:30)
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* הזנת שמות אחמ"ש הדרכה, אחמ"ש דיילים ואחמ"ש תפעול */}
                                 <div className="mb-3 p-3 rounded-2xl bg-purple-50/80 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/80 shrink-0">
                                     <div className="flex items-center justify-between mb-2">
                                         <span className="text-xs font-extrabold text-purple-900 dark:text-purple-200">
@@ -4267,6 +4636,7 @@
                                     </div>
                                 </div>
 
+                                {/* אפשרות הדגשת הפסקות בלבן ומסגרת שחורה */}
                                 <div className="mb-3 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 shrink-0">
                                     <label className="inline-flex items-center gap-2 cursor-pointer select-none">
                                         <input
@@ -4313,6 +4683,7 @@
                                     </div>
                                 )}
 
+                                {/* תצוגת בורר תאי Excel או טבלת העריכה האינטראקטיבית */}
                                 {isParsingFile ? (
                                     <div className="flex-1 flex flex-col items-center justify-center py-12 text-slate-500">
                                         <div className="text-3xl mb-2 animate-spin">⏳</div>
@@ -4587,7 +4958,7 @@
                     )}
 
                     {/* ==========================================
-                        MODALS (Admin Login, Create/Edit Notice, Confirmations)
+                        חלונות קופצים 3: התחברות מנהל, יצירה/עריכת מודעה ואישורי מחיקה
                        ========================================== */}
                     {showAdminModal && (
                         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" dir="rtl">
@@ -4633,7 +5004,7 @@
                         </div>
                     )}
 
-                    {/* Create / Edit Notice Modal */}
+                    {/* טופס יצירה או עריכת מודעה חדשה */}
                     {showFormModal && (
                         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto" dir="rtl">
                             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-lg p-6 shadow-2xl my-8 max-h-[92vh] overflow-y-auto">
@@ -4892,7 +5263,7 @@
                         </div>
                     )}
 
-                    {/* Confirm Exit Admin Modal */}
+                    {/* אישור יציאה ממצב עריכת מנהל */}
                     {showExitConfirmModal && (
                         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" dir="rtl">
                             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-sm p-6 shadow-2xl text-center">
@@ -4916,7 +5287,7 @@
                         </div>
                     )}
 
-                    {/* Confirm Delete Notice Modal */}
+                    {/* אישור מחיקה סופית של מודעה */}
                     {deletingNoticeId && (
                         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" dir="rtl">
                             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-sm p-6 shadow-2xl text-center">
@@ -4943,7 +5314,7 @@
                         </div>
                     )}
 
-                    {/* Footer */}
+                    {/* כותרת תחתונה (Footer) עם קישורים מהירים למסך TV ולהדפסה */}
                     <footer className="bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 py-5 text-center text-xs text-slate-400 dark:text-slate-500 no-print mt-12 transition-colors">
                         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
                             <p>© גן המדע על שם קלור • מכון דוידסון לחינוך מדעי • גרסה 1.72</p>
@@ -4969,6 +5340,7 @@
             );
         }
 
+        // אתחול ורינדור האפליקציה לתוך הדף
         try {
             const container = document.getElementById('root');
             const root = ReactDOM.createRoot(container);
