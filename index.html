@@ -1170,16 +1170,153 @@
             return { slicedText, slicedColors };
         }
 
-        function extractCellHexColor(cell) {
+        // פלטת הצבעים המאונדקסת הסטנדרטית של Excel (אינדקסים 0-63)
+        const EXCEL_INDEXED_COLORS = [
+            '000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF',
+            '000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF',
+            '800000', '008000', '000080', '808000', '800080', '008080', 'C0C0C0', '808080',
+            '9999FF', '993366', 'FFFFCC', 'CCFFFF', '660066', 'FF8080', '0066CC', 'CCCCFF',
+            '000080', 'FF00FF', 'FFFF00', '00FFFF', '800080', '800000', '008080', '0000FF',
+            '00CCFF', 'CCFFFF', 'CCFFCC', 'FFFF99', '99CCFF', 'FF99CC', 'CC99FF', 'FFCC99',
+            '3366FF', '33CCCC', '99CC00', 'FFCC00', 'FF9900', 'FF6600', '666699', '969696',
+            '003366', '339966', '003300', '333300', '993300', '993366', '333399', '333333'
+        ];
+
+        // צבעי ברירת המחדל של ערכת הנושא ב-Microsoft Office
+        const DEFAULT_OFFICE_THEME_COLORS = [
+            'FFFFFF', // 0: lt1
+            '000000', // 1: dk1
+            'E7E6E6', // 2: lt2
+            '44546A', // 3: dk2
+            '4472C4', // 4: accent1
+            'ED7D31', // 5: accent2
+            'A5A5A5', // 6: accent3
+            'FFC000', // 7: accent4
+            '5B9BD5', // 8: accent5
+            '70AD47', // 9: accent6
+            '0563C1', // 10: hlink
+            '954F72'  // 11: folHlink
+        ];
+
+        // מחיל גוון (tint) של Excel על צבע בסיס בפורמט 6 תווי HEX
+        function applyExcelTintToHex(hex6, tint) {
+            const clean = String(hex6 || '').replace('#', '').trim();
+            if (clean.length !== 6) return null;
+            const t = Number(tint);
+            if (isNaN(t) || t === 0) return `#${clean.toUpperCase()}`;
+
+            const r = parseInt(clean.slice(0, 2), 16) / 255;
+            const g = parseInt(clean.slice(2, 4), 16) / 255;
+            const b = parseInt(clean.slice(4, 6), 16) / 255;
+
+            const max = Math.max(r, g, b);
+            const min = Math.min(r, g, b);
+            let h = 0;
+            let s = 0;
+            let l = (max + min) / 2;
+
+            if (max !== min) {
+                const d = max - min;
+                s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+                switch (max) {
+                    case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+                    case g: h = (b - r) / d + 2; break;
+                    case b: h = (r - g) / d + 4; break;
+                }
+                h /= 6;
+            }
+
+            l = t < 0 ? l * (1 + t) : l * (1 - t) + t;
+            l = Math.max(0, Math.min(1, l));
+
+            const hue2rgb = (p, q, u) => {
+                let uu = u;
+                if (uu < 0) uu += 1;
+                if (uu > 1) uu -= 1;
+                if (uu < 1 / 6) return p + (q - p) * 6 * uu;
+                if (uu < 1 / 2) return q;
+                if (uu < 2 / 3) return p + (q - p) * (2 / 3 - uu) * 6;
+                return p;
+            };
+
+            let rOut, gOut, bOut;
+            if (s === 0) {
+                rOut = gOut = bOut = l;
+            } else {
+                const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+                const p = 2 * l - q;
+                rOut = hue2rgb(p, q, h + 1 / 3);
+                gOut = hue2rgb(p, q, h);
+                bOut = hue2rgb(p, q, h - 1 / 3);
+            }
+
+            const toHex = (v) => Math.round(Math.max(0, Math.min(255, v * 255))).toString(16).padStart(2, '0').toUpperCase();
+            return `#${toHex(rOut)}${toHex(gOut)}${toHex(bOut)}`;
+        }
+
+        // מפענח אובייקט צבע בודד (rgb / theme+tint / indexed) מתוך סגנון תא באקסל
+        function resolveExcelColorObject(colorObj, workbook = null) {
+            if (!colorObj || typeof colorObj !== 'object') return null;
+
+            // 1. צבע RGB / ARGB ישיר
+            if (colorObj.rgb) {
+                let rgb = String(colorObj.rgb).replace('#', '').trim();
+                if (rgb.length === 8) {
+                    if (rgb.slice(0, 2).toUpperCase() === '00') return null;
+                    rgb = rgb.slice(2);
+                }
+                if (rgb.length === 6) {
+                    const upper = rgb.toUpperCase();
+                    if (upper === 'FFFFFF') return null;
+                    return `#${upper}`;
+                }
+            }
+
+            // 2. צבע ערכת נושא (Theme + Tint)
+            if (colorObj.theme !== undefined && colorObj.theme !== null) {
+                const themeIdx = Number(colorObj.theme);
+                const clrScheme = workbook?.Themes?.themeElements?.clrScheme;
+                const clrSchemeOrder = [1, 0, 3, 2, 4, 5, 6, 7, 8, 9, 10, 11];
+                let baseHex = null;
+                if (Array.isArray(clrScheme) && clrSchemeOrder[themeIdx] !== undefined) {
+                    const schemeEntry = clrScheme[clrSchemeOrder[themeIdx]];
+                    if (schemeEntry?.rgb) {
+                        baseHex = String(schemeEntry.rgb).replace('#', '').trim().slice(-6);
+                    }
+                }
+                if (!baseHex && DEFAULT_OFFICE_THEME_COLORS[themeIdx]) {
+                    baseHex = DEFAULT_OFFICE_THEME_COLORS[themeIdx];
+                }
+                if (baseHex) {
+                    const tinted = applyExcelTintToHex(baseHex, colorObj.tint || 0);
+                    if (!tinted || tinted === '#FFFFFF') return null;
+                    return tinted;
+                }
+            }
+
+            // 3. צבע מאונדקס (Indexed 0..63; 64/65 הם שקופים/אוטומטיים)
+            if (colorObj.indexed !== undefined && colorObj.indexed !== null) {
+                const idx = Number(colorObj.indexed);
+                if (idx >= 0 && idx < EXCEL_INDEXED_COLORS.length) {
+                    const hex = EXCEL_INDEXED_COLORS[idx];
+                    if (hex && hex !== 'FFFFFF') return `#${hex}`;
+                }
+            }
+
+            return null;
+        }
+
+        function extractCellHexColor(cell, workbook = null, fallbackStyle = null) {
             try {
-                const fg = cell?.s?.fgColor || cell?.s?.fill?.fgColor;
-                if (!fg || !fg.rgb) return null;
-                let rgb = String(fg.rgb).trim();
-                if (rgb.length === 8) rgb = rgb.slice(2);
-                if (rgb.length !== 6) return null;
-                const upper = rgb.toUpperCase();
-                if (upper === 'FFFFFF' || upper === '000000') return null;
-                return `#${upper}`;
+                const style = cell?.s || fallbackStyle;
+                if (!style) return null;
+                const patternType = style.patternType || style.fill?.patternType;
+                if (patternType === 'none') return null;
+
+                const fg = style.fgColor || style.fill?.fgColor;
+                const bg = style.bgColor || style.fill?.bgColor;
+
+                return resolveExcelColorObject(fg, workbook) || resolveExcelColorObject(bg, workbook);
             } catch (e) {
                 return null;
             }
@@ -3126,6 +3263,10 @@
                 if (slicedText.length >= 2) {
                     setCsvPreviewGrid(slicedText);
                     setCsvPreviewColors(slicedColors);
+                    const previewParsed = parseGridToShiftBoard(slicedText, csvTitleInput, slicedColors, EMPTY_SHIFT_MANAGERS);
+                    if (previewParsed && !previewParsed.error && previewParsed.shiftManagers) {
+                        setCsvShiftManagers(previewParsed.shiftManagers);
+                    }
                     setShowExcelCellPicker(false);
                     setCsvError('');
                 } else {
@@ -3162,7 +3303,8 @@
                             const colors = normalizedRows.map((r, rIdx) =>
                                 r.map((_, cIdx) => {
                                     const addr = window.XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
-                                    return extractCellHexColor(ws[addr]);
+                                    const fallbackStyle = ws['!rows']?.[rIdx]?.s || ws['!cols']?.[cIdx]?.s || null;
+                                    return extractCellHexColor(ws[addr], wb, fallbackStyle);
                                 })
                             );
                             (ws['!merges'] || []).forEach(merge => {
