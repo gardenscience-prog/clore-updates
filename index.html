@@ -979,6 +979,7 @@
             // שלב 3: קריאת שורות העובדים, שורות חלוקה פנימיות ואחמ"שים
             const staff = [];
             const detectedManagers = { ...EMPTY_SHIFT_MANAGERS, ...(existingShiftManagers || {}) };
+            const parsedManagersFromGrid = {};
             let currentSectionRole = 'דיילים';
 
             for (let r = bestHeaderRowIdx + 1; r < grid.length; r++) {
@@ -988,11 +989,15 @@
 
                 if (name === 'שם' || name === 'שם העובד/ת') continue;
 
+                // דילוג על שורות כותרת שעות חוזרות בתוך הטבלה
+                const slotMatchesCount = bestTimeColIndices.filter(cIdx => extractTimeSlotFromCell(row[cIdx]) !== null).length;
+                if (slotMatchesCount >= Math.max(2, Math.floor(bestTimeColIndices.length / 2))) continue;
+
                 const nonEmptyAssignments = bestTimeColIndices.filter(cIdx => String(row[cIdx] || '').trim() !== '').length;
 
-                // זיהוי שורת כותרת פנימית כגון "הדרכה" או "דיילים"
-                if (nonEmptyAssignments === 0 && (name.includes('הדרכ') || name.includes('דייל'))) {
-                    currentSectionRole = name.includes('הדרכ') ? 'הדרכה' : 'דיילים';
+                // זיהוי שורת כותרת פנימית כגון "הדרכה", "מדריכים" או "דיילים"
+                if (nonEmptyAssignments === 0 && (name.includes('הדרכ') || name.includes('מדריכ') || name.includes('דייל'))) {
+                    currentSectionRole = (name.includes('הדרכ') || name.includes('מדריכ')) ? 'הדרכה' : 'דיילים';
                     continue;
                 }
 
@@ -1000,9 +1005,9 @@
                 if (name.includes('אחמ"ש') || name.includes('אחמ״ש')) {
                     const firstVal = bestTimeColIndices.map(cIdx => String(row[cIdx] || '').trim()).find(Boolean) || '';
                     if (firstVal) {
-                        if (name.includes('הדרכ') && !detectedManagers.guideManager) detectedManagers.guideManager = firstVal;
-                        else if (name.includes('דייל') && !detectedManagers.stewardManager) detectedManagers.stewardManager = firstVal;
-                        else if (name.includes('תפעול') && !detectedManagers.opsManager) detectedManagers.opsManager = firstVal;
+                        if ((name.includes('הדרכ') || name.includes('מדריכ')) && !parsedManagersFromGrid.guideManager) parsedManagersFromGrid.guideManager = firstVal;
+                        else if (name.includes('דייל') && !parsedManagersFromGrid.stewardManager) parsedManagersFromGrid.stewardManager = firstVal;
+                        else if (name.includes('תפעול') && !parsedManagersFromGrid.opsManager) parsedManagersFromGrid.opsManager = firstVal;
                     }
                     continue;
                 }
@@ -1014,16 +1019,16 @@
 
                 const rawRole = roleColIdx !== -1 ? String(row[roleColIdx] || '').trim() : '';
                 const role = rawRole
-                    ? (rawRole.includes('הדרכ') ? 'הדרכה' : 'דיילים')
-                    : (managerCellVal.includes('הדרכ') ? 'הדרכה' : managerCellVal.includes('דייל') ? 'דיילים' : currentSectionRole);
+                    ? ((rawRole.includes('הדרכ') || rawRole.includes('מדריכ')) ? 'הדרכה' : 'דיילים')
+                    : ((managerCellVal.includes('הדרכ') || managerCellVal.includes('מדריכ')) ? 'הדרכה' : managerCellVal.includes('דייל') ? 'דיילים' : currentSectionRole);
 
                 if (managerCellVal) {
-                    if (managerCellVal.includes('תפעול') && !detectedManagers.opsManager) {
-                        detectedManagers.opsManager = name;
-                    } else if ((managerCellVal.includes('הדרכ') || role === 'הדרכה') && !detectedManagers.guideManager) {
-                        detectedManagers.guideManager = name;
-                    } else if ((managerCellVal.includes('דייל') || role === 'דיילים') && !detectedManagers.stewardManager) {
-                        detectedManagers.stewardManager = name;
+                    if (managerCellVal.includes('תפעול') && !parsedManagersFromGrid.opsManager) {
+                        parsedManagersFromGrid.opsManager = name;
+                    } else if ((managerCellVal.includes('הדרכ') || managerCellVal.includes('מדריכ') || role === 'הדרכה') && !parsedManagersFromGrid.guideManager) {
+                        parsedManagersFromGrid.guideManager = name;
+                    } else if ((managerCellVal.includes('דייל') || role === 'דיילים') && !parsedManagersFromGrid.stewardManager) {
+                        parsedManagersFromGrid.stewardManager = name;
                     }
                 }
 
@@ -1054,7 +1059,7 @@
                 title: String(titleInput || '').trim() || DEFAULT_SHIFT_BOARD.title,
                 timeSlots: bestExtractedSlots,
                 staff,
-                shiftManagers: detectedManagers
+                shiftManagers: { ...detectedManagers, ...parsedManagersFromGrid }
             };
         }
 
@@ -1085,6 +1090,63 @@
                 };
             }
             return { startRow: minR, startCol: minC, endRow: maxR, endCol: maxC };
+        }
+
+        // מזהה אוטומטית כל יום/משמרת בגיליון Excel (כולל איחוד חלקי דיילים ומדריכים של אותו יום)
+        function detectExcelScheduleBlocks(sheetGrid) {
+            if (!Array.isArray(sheetGrid) || sheetGrid.length === 0) return [];
+            const rawHeaders = [];
+            sheetGrid.forEach((row, rIdx) => {
+                const firstCell = String(row?.[0] || '').trim();
+                if (!firstCell || firstCell.length > 60) return;
+                const timeColsCount = row.filter(c => extractTimeSlotFromCell(c) !== null).length;
+                if (timeColsCount > 0) return;
+                if (/יום\s|משמרת|דיילים|מדריכים|הדרכה/.test(firstCell)) {
+                    const dateMatch = firstCell.match(/(\d{1,2})[./](\d{1,2})/);
+                    const dateKey = dateMatch
+                        ? `${String(dateMatch[1]).padStart(2, '0')}/${String(dateMatch[2]).padStart(2, '0')}`
+                        : '';
+                    const isSpecial = firstCell.includes('מיוחד') || firstCell.includes('ערב');
+                    const baseLabel = firstCell.replace(/\s*[-–—]\s*(דיילים|מדריכים|הדרכה)\s*$/, '').trim();
+                    const groupKey = `${dateKey}|${isSpecial ? 'special' : 'regular'}|${baseLabel}`;
+                    rawHeaders.push({ startRow: rIdx, label: baseLabel, dateKey, groupKey });
+                }
+            });
+
+            const mergedBlocks = [];
+            rawHeaders.forEach((blk, idx) => {
+                const nextStart = idx + 1 < rawHeaders.length ? rawHeaders[idx + 1].startRow : sheetGrid.length;
+                let endRow = nextStart - 1;
+                while (endRow > blk.startRow && (sheetGrid[endRow] || []).every(v => String(v || '').trim() === '')) {
+                    endRow -= 1;
+                }
+                let endCol = 1;
+                for (let r = blk.startRow; r <= Math.min(endRow, blk.startRow + 5); r++) {
+                    const row = sheetGrid[r] || [];
+                    const timeIndices = row
+                        .map((v, c) => (extractTimeSlotFromCell(v) !== null ? c : -1))
+                        .filter(c => c !== -1);
+                    if (timeIndices.length >= 2) {
+                        endCol = Math.max(endCol, ...timeIndices);
+                    }
+                }
+                const lastBlock = mergedBlocks[mergedBlocks.length - 1];
+                if (lastBlock && lastBlock.groupKey === blk.groupKey) {
+                    lastBlock.endRow = endRow;
+                    lastBlock.endCol = Math.max(lastBlock.endCol, endCol);
+                } else {
+                    mergedBlocks.push({
+                        label: blk.label,
+                        dateKey: blk.dateKey,
+                        groupKey: blk.groupKey,
+                        startRow: blk.startRow,
+                        endRow,
+                        startCol: 0,
+                        endCol
+                    });
+                }
+            });
+            return mergedBlocks;
         }
 
         function extractSliceFromSheetGrid(sheetGrid, selection, sheetColors = []) {
@@ -2853,7 +2915,7 @@
                 setCsvModalMode('add');
                 setCsvDateInput(suggestedIso);
                 setCsvShiftNameInput('');
-                setCsvShiftManagers({ ...EMPTY_SHIFT_MANAGERS, ...(activeShiftBoard.shiftManagers || {}) });
+                setCsvShiftManagers({ ...EMPTY_SHIFT_MANAGERS });
                 setCsvHighlightBreaks(true);
                 const slots = activeShiftBoard.timeSlots || DEFAULT_TIME_SLOTS;
                 setShiftStartHourInput(String(slots[0] || '09:00').split('-')[0]);
@@ -2976,13 +3038,29 @@
                 setActiveExcelSheet(sheetName);
                 const sheetGrid = wb.sheets[sheetName];
                 const sheetColors = wb.colorSheets?.[sheetName] || [];
-                const bounds = detectInitialExcelBounds(sheetGrid);
+                const blocks = detectExcelScheduleBlocks(sheetGrid);
+                const targetDateDisplay = formatShortageDateDisplay(csvDateInput);
+                const matchingBlock = targetDateDisplay
+                    ? blocks.find(b => b.dateKey === targetDateDisplay)
+                    : null;
+                const bounds = matchingBlock
+                    ? {
+                        startRow: matchingBlock.startRow,
+                        startCol: matchingBlock.startCol,
+                        endRow: matchingBlock.endRow,
+                        endCol: matchingBlock.endCol
+                    }
+                    : detectInitialExcelBounds(sheetGrid);
                 setExcelSelection(bounds);
                 setExcelRangeInput(formatExcelRange(bounds));
                 const { slicedText, slicedColors } = extractSliceFromSheetGrid(sheetGrid, bounds, sheetColors);
                 if (slicedText.length >= 2) {
                     setCsvPreviewGrid(slicedText);
                     setCsvPreviewColors(slicedColors);
+                    const previewParsed = parseGridToShiftBoard(slicedText, csvTitleInput, slicedColors, EMPTY_SHIFT_MANAGERS);
+                    if (previewParsed && !previewParsed.error && previewParsed.shiftManagers) {
+                        setCsvShiftManagers(previewParsed.shiftManagers);
+                    }
                 }
             };
 
@@ -3087,6 +3165,28 @@
                                     return extractCellHexColor(ws[addr]);
                                 })
                             );
+                            (ws['!merges'] || []).forEach(merge => {
+                                const r1 = merge.s.r, c1 = merge.s.c;
+                                const r2 = merge.e.r, c2 = merge.e.c;
+                                const topVal = normalizedRows[r1]?.[c1] || '';
+                                const topColor = colors[r1]?.[c1] || null;
+                                if (c1 === 0 && c2 > 1) {
+                                    for (let r = r1; r <= r2; r++) {
+                                        if (normalizedRows[r]) normalizedRows[r][0] = topVal;
+                                    }
+                                    return;
+                                }
+                                for (let r = r1; r <= r2; r++) {
+                                    for (let c = c1; c <= c2; c++) {
+                                        if (normalizedRows[r] && normalizedRows[r][c] === '' && topVal !== '') {
+                                            normalizedRows[r][c] = topVal;
+                                        }
+                                        if (colors[r] && !colors[r][c] && topColor) {
+                                            colors[r][c] = topColor;
+                                        }
+                                    }
+                                }
+                            });
                             sheets[name] = normalizedRows;
                             colorSheets[name] = colors;
                         });
@@ -4872,6 +4972,55 @@
                                         <p className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
                                             💡 גרור עם העכבר על התאים בגיליון ה-Excel כדי לסמן בדיוק את הטבלה הרצויה (או הקלד טווח כגון <span dir="ltr" className="font-mono font-bold">B2:P20</span>).
                                         </p>
+
+                                        {(() => {
+                                            const blocks = detectExcelScheduleBlocks(excelWorkbookData.sheets[activeExcelSheet] || []);
+                                            if (blocks.length === 0) return null;
+                                            return (
+                                                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                                    <span className="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
+                                                        בחירה מהירה של יום מהקובץ:
+                                                    </span>
+                                                    {blocks.map((blk, bIdx) => {
+                                                        const selObj = { startRow: blk.startRow, startCol: blk.startCol, endRow: blk.endRow, endCol: blk.endCol };
+                                                        const rangeStr = formatExcelRange(selObj);
+                                                        const isCurrBlock = excelRangeInput === rangeStr;
+                                                        return (
+                                                            <button
+                                                                key={`${blk.groupKey}-${bIdx}`}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setExcelSelection(selObj);
+                                                                    setExcelRangeInput(rangeStr);
+                                                                    const sheetGrid = excelWorkbookData.sheets[activeExcelSheet] || [];
+                                                                    const sheetColors = excelWorkbookData.colorSheets?.[activeExcelSheet] || [];
+                                                                    const { slicedText, slicedColors } = extractSliceFromSheetGrid(sheetGrid, selObj, sheetColors);
+                                                                    setCsvPreviewGrid(slicedText);
+                                                                    setCsvPreviewColors(slicedColors);
+                                                                    const p = parseGridToShiftBoard(slicedText, csvTitleInput, slicedColors, EMPTY_SHIFT_MANAGERS);
+                                                                    if (p && !p.error && p.shiftManagers) setCsvShiftManagers(p.shiftManagers);
+                                                                    if (blk.dateKey) {
+                                                                        const parsedDt = parseShortageDate(blk.dateKey);
+                                                                        if (parsedDt) {
+                                                                            const iso = `${parsedDt.getFullYear()}-${String(parsedDt.getMonth() + 1).padStart(2, '0')}-${String(parsedDt.getDate()).padStart(2, '0')}`;
+                                                                            setCsvDateInput(iso);
+                                                                            setCsvTitleInput(`לוח שיבוץ עמדות ומתחמים - ${formatIsoToDayLabel(iso)}`);
+                                                                        }
+                                                                    }
+                                                                }}
+                                                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                                                                    isCurrBlock
+                                                                        ? 'bg-emerald-600 text-white border-emerald-600'
+                                                                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-emerald-50'
+                                                                }`}
+                                                            >
+                                                                📌 {blk.label} ({rangeStr})
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            );
+                                        })()}
 
                                         <div
                                             onMouseUp={() => setIsDraggingExcelCells(false)}
