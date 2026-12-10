@@ -790,156 +790,80 @@
             return { icon: '🔬', bg: 'bg-emerald-100', text: 'text-emerald-900', border: 'border-emerald-300', inlineStyle: undefined };
         }
 
-        // צבע הנקודה שליד שם העובד: כחול-טורקיז למדריכים, אפור בהיר לדיילים
-        function getRoleDotClass(role) {
-            return String(role || '').includes('הדרכ')
-                ? 'bg-cyan-500'
-                : 'bg-slate-300 border border-slate-400/70';
-        }
-
-        // בודק האם עובד/ת משובצים כאחמ"ש כדי להציגם בסרגל העליון ולא ברשימת העמדות הרגילה
-        function isPersonShiftManager(person, shiftManagers) {
-            if (!person) return false;
-            const roleStr = String(person.role || '');
-            if (roleStr.includes('אחמ"ש') || roleStr.includes('אחמ״ש')) return true;
-            if (!shiftManagers) return false;
-            const pName = String(person.name || '').trim();
-            if (!pName) return false;
-            const managers = [
-                shiftManagers.guideManager,
-                shiftManagers.stewardManager,
-                shiftManagers.opsManager
-            ].map(m => String(m || '').trim()).filter(Boolean);
-            return managers.includes(pName);
-        }
-
-        // ממיין את הצוות לפי סדר ההפסקות: קודם דיילים (לפי הפסקה מוקדמת למאוחרת) ואז מדריכים
-        function sortStaffByBreakOrder(staffList, timeSlots) {
-            const slots = Array.isArray(timeSlots) ? timeSlots : [];
-            const getFirstBreakIdx = (person) => {
-                const idx = slots.findIndex(s => String(person.assignments?.[s] || '').includes('הפסקה'));
-                return idx === -1 ? 999 : idx;
+        // בונה מילון צבעים מתוקן מתוך נתוני הלוח הקיים (כגון יום חמישי 10.12) ומהשמירה המקומית
+        function buildAssignmentColorMap(scheduleDays = [], extraGrid = null, extraColors = null) {
+            const map = new Map();
+            const registerPair = (rawText, rawColor) => {
+                const key = String(rawText || '').trim();
+                const hex = String(rawColor || '').trim();
+                if (!key || !hex || key === '-' || key.includes('הפסקה')) return;
+                map.set(key, hex);
             };
-            const stewards = staffList.filter(p => !String(p.role || '').includes('הדרכ'));
-            const guides = staffList.filter(p => String(p.role || '').includes('הדרכ'));
-            const sortGroup = (arr) => [...arr].sort((a, b) => getFirstBreakIdx(a) - getFirstBreakIdx(b));
-            return [...sortGroup(stewards), ...sortGroup(guides)];
-        }
 
-        // פונקציות המרה בין מספרי עמודות לאותיות אקסל (A, B, C...) ולטווחי תאים (למשל A1:P20)
-        function colIndexToExcelLetter(colIdx) {
-            let n = colIdx + 1;
-            let str = '';
-            while (n > 0) {
-                const rem = (n - 1) % 26;
-                str = String.fromCharCode(65 + rem) + str;
-                n = Math.floor((n - 1) / 26);
-            }
-            return str || 'A';
-        }
+            // טעינת מילון צבעים שנשמר מלוחות קודמים (כולל יום חמישי 10.12)
+            try {
+                const savedMap = safeStorageGet('garden_assignment_color_palette');
+                if (savedMap) {
+                    const parsed = JSON.parse(savedMap);
+                    Object.entries(parsed).forEach(([k, v]) => registerPair(k, v));
+                }
+            } catch (e) {}
 
-        function excelLetterToColIndex(letters) {
-            const clean = String(letters || '').toUpperCase().trim();
-            let result = 0;
-            for (let i = 0; i < clean.length; i++) {
-                const code = clean.charCodeAt(i);
-                if (code < 65 || code > 90) return -1;
-                result = result * 26 + (code - 64);
-            }
-            return result - 1;
-        }
+            // סריקת כל הימים והמשמרות הקיימים (עם עדיפות ללוח של 10.12)
+            const sortedDays = [...(Array.isArray(scheduleDays) ? scheduleDays : [])].sort((a, b) => {
+                const aIs1012 = String(a?.date || '').endsWith('-12-10') || String(a?.label || '').includes('10/12');
+                const bIs1012 = String(b?.date || '').endsWith('-12-10') || String(b?.label || '').includes('10/12');
+                return (aIs1012 ? 1 : 0) - (bIs1012 ? 1 : 0);
+            });
 
-        function formatExcelRange(bounds) {
-            if (!bounds) return 'A1:A1';
-            const rMin = Math.min(bounds.startRow, bounds.endRow);
-            const rMax = Math.max(bounds.startRow, bounds.endRow);
-            const cMin = Math.min(bounds.startCol, bounds.endCol);
-            const cMax = Math.max(bounds.startCol, bounds.endCol);
-            return `${colIndexToExcelLetter(cMin)}${rMin + 1}:${colIndexToExcelLetter(cMax)}${rMax + 1}`;
-        }
+            sortedDays.forEach(day => {
+                (day?.staff || []).forEach(person => {
+                    const assignments = person?.assignments || {};
+                    const colors = person?.assignmentColors || {};
+                    Object.entries(assignments).forEach(([slot, textVal]) => {
+                        if (colors[slot]) {
+                            registerPair(textVal, colors[slot]);
+                        }
+                    });
+                });
+            });
 
-        function parseExcelRangeText(text) {
-            const match = String(text || '').trim().match(/^([A-Za-z]+)(\d+)\s*:\s*([A-Za-z]+)(\d+)$/);
-            if (!match) return null;
-            const c1 = excelLetterToColIndex(match[1]);
-            const r1 = parseInt(match[2], 10) - 1;
-            const c2 = excelLetterToColIndex(match[3]);
-            const r2 = parseInt(match[4], 10) - 1;
-            if (c1 < 0 || r1 < 0 || c2 < 0 || r2 < 0) return null;
-            return { startRow: r1, startCol: c1, endRow: r2, endCol: c2 };
-        }
-
-        // רכיב סרגל האחמ"שים העליון (אחמ"ש הדרכה, דיילים ותפעול)
-        function ShiftManagersBar({ shiftManagers, compact = false, lightTvMode = false }) {
-            const managers = { ...EMPTY_SHIFT_MANAGERS, ...(shiftManagers || {}) };
-            const hasAny = SHIFT_MANAGER_ROLES.some(r => String(managers[r.key] || '').trim() !== '');
-            if (!hasAny) return null;
-
-            return (
-                <div className={`grid grid-cols-1 sm:grid-cols-3 gap-2 ${compact ? 'mb-2' : 'mb-3'}`}>
-                    {SHIFT_MANAGER_ROLES.map(({ key, label, icon }) => {
-                        const val = String(managers[key] || '').trim();
-                        return (
-                            <div
-                                key={key}
-                                className={`flex items-center justify-between gap-2 rounded-2xl border ${
-                                    compact ? 'px-3 py-1.5 text-xs' : 'px-4 py-2.5 text-xs sm:text-sm'
-                                } ${
-                                    lightTvMode
-                                        ? 'bg-purple-50 border-purple-200 text-purple-950'
-                                        : 'bg-purple-50/90 dark:bg-purple-950/50 border-purple-200 dark:border-purple-800/80 text-purple-950 dark:text-purple-100'
-                                }`}
-                            >
-                                <span className="font-bold text-purple-800 dark:text-purple-300 flex items-center gap-1.5">
-                                    <span>{icon}</span>
-                                    <span>{label}:</span>
-                                </span>
-                                <span className="font-extrabold">
-                                    {val || '—'}
-                                </span>
-                            </div>
-                        );
-                    })}
-                </div>
-            );
-        }
-
-        // מזהה ומחלץ שעה מתוך תא בטבלה (תומך ב-HH:MM, HH.MM, טווחים ושעות עשרוניות מאקסל)
-        function extractTimeSlotFromCell(cell) {
-            const raw = String(cell ?? '').trim();
-            if (!raw) return null;
-
-            const timeMatch = raw.match(/(?:^|\s)(\d{1,2})[:.](\d{2})(?:\s*[-–]\s*(\d{1,2})[:.](\d{2}))?(?:\s|$)/);
-            if (timeMatch) {
-                const h1 = parseInt(timeMatch[1], 10);
-                const m1 = parseInt(timeMatch[2], 10);
-                if (h1 >= 0 && h1 <= 23 && m1 >= 0 && m1 <= 59) {
-                    const startFormatted = `${String(h1).padStart(2, '0')}:${String(m1).padStart(2, '0')}`;
-                    if (timeMatch[3] !== undefined && timeMatch[4] !== undefined) {
-                        const h2 = parseInt(timeMatch[3], 10);
-                        const m2 = parseInt(timeMatch[4], 10);
-                        if (h2 >= 0 && h2 <= 23 && m2 >= 0 && m2 <= 59) {
-                            const endFormatted = `${String(h2).padStart(2, '0')}:${String(m2).padStart(2, '0')}`;
-                            const diff = (h2 * 60 + m2) - (h1 * 60 + m1);
-                            if (diff > 0 && diff !== 30) {
-                                return `${startFormatted}-${endFormatted}`;
-                            }
+            // סריקת טבלת העריכה הפעילה כעת
+            if (Array.isArray(extraGrid) && Array.isArray(extraColors)) {
+                for (let r = 1; r < extraGrid.length; r++) {
+                    const row = extraGrid[r] || [];
+                    const cRow = extraColors[r] || [];
+                    for (let c = 2; c < row.length; c++) {
+                        if (cRow[c]) {
+                            registerPair(row[c], cRow[c]);
                         }
                     }
-                    return startFormatted;
                 }
             }
 
-            if (/^0?\.\d+$/.test(raw)) {
-                const num = parseFloat(raw);
-                if (!Number.isNaN(num) && num >= 0 && num < 1) {
-                    const totalMins = Math.round(num * 24 * 60);
-                    const hh = Math.floor(totalMins / 60) % 24;
-                    const mm = totalMins % 60;
-                    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-                }
+            if (map.size > 0) {
+                try {
+                    safeStorageSet('garden_assignment_color_palette', JSON.stringify(Object.fromEntries(map)));
+                } catch (e) {}
             }
 
+            return map;
+        }
+
+        // מתאים צבע לתא לפי סוג השיבוץ מתוך מילון הצבעים שנלמד (או null כדי להשתמש בצבעי ברירת המחדל)
+        function resolveColorForAssignmentText(val, colorMap) {
+            const key = String(val || '').trim();
+            if (!key || key === '-' || key.includes('הפסקה')) return null;
+            if (colorMap && colorMap.has(key)) {
+                return colorMap.get(key);
+            }
+            if (colorMap) {
+                for (const [k, hex] of colorMap.entries()) {
+                    if (k.length >= 3 && (key.includes(k) || k.includes(key))) {
+                        return hex;
+                    }
+                }
+            }
             return null;
         }
 
@@ -1083,10 +1007,25 @@
                     continue;
                 }
 
+                // זיהוי אוטומטי של אחמ"ש מתוך שורת עובד רגילה כאשר בחלק מהשעות מופיע תפקיד אחמ"ש
+                const managerCellVal = bestTimeColIndices
+                    .map(cIdx => String(row[cIdx] || '').trim())
+                    .find(v => v.includes('אחמ"ש') || v.includes('אחמ״ש')) || '';
+
                 const rawRole = roleColIdx !== -1 ? String(row[roleColIdx] || '').trim() : '';
                 const role = rawRole
                     ? (rawRole.includes('הדרכ') ? 'הדרכה' : 'דיילים')
-                    : currentSectionRole;
+                    : (managerCellVal.includes('הדרכ') ? 'הדרכה' : managerCellVal.includes('דייל') ? 'דיילים' : currentSectionRole);
+
+                if (managerCellVal) {
+                    if (managerCellVal.includes('תפעול') && !detectedManagers.opsManager) {
+                        detectedManagers.opsManager = name;
+                    } else if ((managerCellVal.includes('הדרכ') || role === 'הדרכה') && !detectedManagers.guideManager) {
+                        detectedManagers.guideManager = name;
+                    } else if ((managerCellVal.includes('דייל') || role === 'דיילים') && !detectedManagers.stewardManager) {
+                        detectedManagers.stewardManager = name;
+                    }
+                }
 
                 const assignments = {};
                 const assignmentColors = {};
@@ -1210,6 +1149,162 @@
                 cells.push(current.trim());
                 return cells;
             });
+        }
+
+        // מפענח תא מתוך שורת כותרת של טבלה לשעה תקנית (כגון "09:00", "17.00", "09:00-09:30" או מספר אקסל)
+        function extractTimeSlotFromCell(cell) {
+            if (cell === null || cell === undefined) return null;
+            if (typeof cell === 'number' && cell > 0 && cell < 1) {
+                const totalMins = Math.round(cell * 24 * 60);
+                const hh = String(Math.floor(totalMins / 60) % 24).padStart(2, '0');
+                const mm = String(totalMins % 60).padStart(2, '0');
+                return `${hh}:${mm}`;
+            }
+            const str = String(cell).trim();
+            if (!str) return null;
+            const rangeMatch = str.match(/(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})/);
+            if (rangeMatch) {
+                const sh = rangeMatch[1].padStart(2, '0');
+                const sm = rangeMatch[2];
+                const eh = rangeMatch[3].padStart(2, '0');
+                const em = rangeMatch[4];
+                const sMins = parseInt(sh, 10) * 60 + parseInt(sm, 10);
+                const eMins = parseInt(eh, 10) * 60 + parseInt(em, 10);
+                if (eMins - sMins === 30) {
+                    return `${sh}:${sm}`;
+                }
+                return `${sh}:${sm}-${eh}:${em}`;
+            }
+            const singleMatch = str.match(/^(\d{1,2})[:.](\d{2})$/);
+            if (singleMatch) {
+                const h = parseInt(singleMatch[1], 10);
+                const m = parseInt(singleMatch[2], 10);
+                if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+                    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+                }
+            }
+            return null;
+        }
+
+        // ממיר אינדקס עמודה לאות עמודת Excel (0 -> A, 25 -> Z, 26 -> AA)
+        function colIndexToExcelLetter(colIdx) {
+            let n = Number(colIdx) || 0;
+            let letters = '';
+            while (n >= 0) {
+                letters = String.fromCharCode((n % 26) + 65) + letters;
+                n = Math.floor(n / 26) - 1;
+            }
+            return letters;
+        }
+
+        // ממיר אות עמודת Excel לאינדקס מספרי (A -> 0)
+        function excelLetterToColIndex(letters) {
+            const clean = String(letters || '').trim().toUpperCase();
+            let result = 0;
+            for (let i = 0; i < clean.length; i++) {
+                result = result * 26 + (clean.charCodeAt(i) - 64);
+            }
+            return Math.max(0, result - 1);
+        }
+
+        // מעצב טווח תאים לתצוגת טקסט כגון A1:P20
+        function formatExcelRange(sel) {
+            if (!sel) return 'A1:A1';
+            const rMin = Math.min(sel.startRow, sel.endRow);
+            const rMax = Math.max(sel.startRow, sel.endRow);
+            const cMin = Math.min(sel.startCol, sel.endCol);
+            const cMax = Math.max(sel.startCol, sel.endCol);
+            return `${colIndexToExcelLetter(cMin)}${rMin + 1}:${colIndexToExcelLetter(cMax)}${rMax + 1}`;
+        }
+
+        // מפענח טקסט טווח Excel (כגון B2:P20) לאובייקט קואורדינטות
+        function parseExcelRangeText(text) {
+            const match = String(text || '').trim().toUpperCase().match(/^([A-Z]+)(\d+)\s*:\s*([A-Z]+)(\d+)$/);
+            if (!match) return null;
+            return {
+                startCol: excelLetterToColIndex(match[1]),
+                startRow: Math.max(0, parseInt(match[2], 10) - 1),
+                endCol: excelLetterToColIndex(match[3]),
+                endRow: Math.max(0, parseInt(match[4], 10) - 1)
+            };
+        }
+
+        // מחזיר צבע נקודה ליד שם העובד לפי שיוכו (אפור בהיר לדיילים, טורקיז להדרכה)
+        function getRoleDotClass(role) {
+            return String(role || '').includes('הדרכ')
+                ? 'bg-cyan-500 ring-1 ring-cyan-600/30'
+                : 'bg-slate-300 ring-1 ring-slate-400/50';
+        }
+
+        // בודק האם עובד/ת משמשים כאחמ"שים בלבד ללא משבצות נוספות (כדי להשאיר בטבלה אחמ"ש שיש לו גם משימות נוספות)
+        function isPersonShiftManager(person, shiftManagers = EMPTY_SHIFT_MANAGERS) {
+            if (!person) return false;
+            const cleanName = String(person.name || '').trim();
+            if (!cleanName) return false;
+            const managers = Object.values(shiftManagers || {})
+                .map(v => String(v || '').trim())
+                .filter(Boolean);
+            const isListedAsManager = managers.some(m => m === cleanName || cleanName.includes(m) || m.includes(cleanName));
+            if (!isListedAsManager) return false;
+
+            const assignmentValues = Object.values(person.assignments || {})
+                .map(v => String(v || '').trim())
+                .filter(v => v && v !== '-' && !v.includes('לא במשמרת'));
+            if (assignmentValues.length === 0) return true;
+
+            const hasOtherDuties = assignmentValues.some(
+                v => !v.includes('אחמ"ש') && !v.includes('אחמ״ש') && v !== 'מסתובב'
+            );
+            return !hasOtherDuties;
+        }
+
+        // ממיין את אנשי הצוות לפי תפקיד (דיילים / הדרכה) ולפי סדר שעת ההפסקה הראשונה שלהם
+        function sortStaffByBreakOrder(staffList, timeSlots = DEFAULT_TIME_SLOTS) {
+            const list = Array.isArray(staffList) ? [...staffList] : [];
+            const slots = Array.isArray(timeSlots) && timeSlots.length > 0 ? timeSlots : DEFAULT_TIME_SLOTS;
+            const getFirstBreakIdx = (person) => {
+                const idx = slots.findIndex(s => String(person?.assignments?.[s] || '').includes('הפסקה'));
+                return idx === -1 ? 999 : idx;
+            };
+            return list.sort((a, b) => {
+                const roleA = String(a?.role || '').includes('הדרכ') ? 1 : 0;
+                const roleB = String(b?.role || '').includes('הדרכ') ? 1 : 0;
+                if (roleA !== roleB) return roleA - roleB;
+                return getFirstBreakIdx(a) - getFirstBreakIdx(b);
+            });
+        }
+
+        // סרגל תצוגת האחמ"שים הקבוע בראש לוח השיבוצים
+        function ShiftManagersBar({ shiftManagers = EMPTY_SHIFT_MANAGERS, compact = false, lightTvMode = false }) {
+            const activeRoles = SHIFT_MANAGER_ROLES.filter(r => String(shiftManagers?.[r.key] || '').trim() !== '');
+            if (activeRoles.length === 0) return null;
+            return (
+                <div
+                    className={`flex flex-wrap items-center gap-2 ${
+                        compact ? 'mb-2 p-2 rounded-xl' : 'p-3 rounded-2xl'
+                    } border ${
+                        lightTvMode
+                            ? 'bg-purple-50 border-purple-200 text-purple-950'
+                            : 'bg-purple-50/90 dark:bg-purple-950/40 border-purple-200 dark:border-purple-800/80 text-purple-950 dark:text-purple-100'
+                    }`}
+                >
+                    <span className="text-xs font-extrabold px-1.5">⭐ אחמ״שי משמרת:</span>
+                    {activeRoles.map(role => (
+                        <div
+                            key={role.key}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-extrabold border ${
+                                lightTvMode
+                                    ? 'bg-white border-purple-200 text-slate-900'
+                                    : 'bg-white dark:bg-slate-900 border-purple-200 dark:border-purple-700 text-slate-900 dark:text-white'
+                            }`}
+                        >
+                            <span>{role.icon}</span>
+                            <span className="text-purple-700 dark:text-purple-300">{role.label}:</span>
+                            <span>{shiftManagers[role.key]}</span>
+                        </div>
+                    ))}
+                </div>
+            );
         }
 
         // ==========================================
@@ -1397,7 +1492,12 @@
             const stationGroups = useMemo(() => {
                 const map = new Map();
                 (shiftBoard.staff || [])
-                    .filter(person => !isPersonShiftManager(person, shiftBoard.shiftManagers))
+                    .filter(person => {
+                        if (isPersonShiftManager(person, shiftBoard.shiftManagers)) return false;
+                        const currVal = String(person.assignments?.[currentSlot] || '').trim();
+                        if (currVal.includes('לא במשמרת')) return false;
+                        return true;
+                    })
                     .forEach(person => {
                         const rawCurr = person.assignments?.[currentSlot] || 'מסתובב';
                         const currHex = person.assignmentColors?.[currentSlot] || null;
@@ -3060,6 +3160,14 @@
                 setCsvPreviewGrid(prev => prev.map((row, r) =>
                     r === rIdx ? row.map((cell, c) => (c === cIdx ? val : cell)) : row
                 ));
+                // עדכון אוטומטי של צבע המשבצת בהתאם לשיבוץ החדש שהוזן בתא
+                if (rIdx > 0 && cIdx >= 2) {
+                    const palette = buildAssignmentColorMap(scheduleData.days, csvPreviewGrid, csvPreviewColors);
+                    const matchedHex = resolveColorForAssignmentText(val, palette);
+                    setCsvPreviewColors(prev => prev.map((row, r) =>
+                        r === rIdx ? row.map((col, c) => (c === cIdx ? matchedHex : col)) : row
+                    ));
+                }
             };
 
             const handleRemoveCsvRow = (rIdx) => {
@@ -3124,12 +3232,29 @@
                     return;
                 }
 
+                // השלמת צבעים מתוקנים עבור כל משבצת ששובצה או שונתה לפי מילון הצבעים של הלוח (כולל 10.12)
+                const mergedPalette = buildAssignmentColorMap(scheduleData.days, gridToUse, colorsToUse);
+                const enrichedStaff = (parsed.staff || []).map(person => {
+                    const nextColors = { ...(person.assignmentColors || {}) };
+                    Object.entries(person.assignments || {}).forEach(([slot, textVal]) => {
+                        if (!nextColors[slot]) {
+                            const resolved = resolveColorForAssignmentText(textVal, mergedPalette);
+                            if (resolved) nextColors[slot] = resolved;
+                        }
+                    });
+                    return {
+                        ...person,
+                        assignmentColors: nextColors
+                    };
+                });
+
                 const dayLabel = formatIsoToDayLabel(csvDateInput) || extractDayLabelFromTitle(parsed.title, csvDateInput);
                 const cleanShiftName = String(csvShiftNameInput || '').trim();
                 const dayId = csvModalMode === 'add' ? `day-${csvDateInput || Date.now()}-${Date.now()}` : activeShiftBoard.id;
 
                 const finalizedDay = {
                     ...parsed,
+                    staff: enrichedStaff,
                     id: dayId,
                     date: csvDateInput || activeShiftBoard.date || getTodayIsoString(),
                     shiftName: cleanShiftName,
@@ -3173,6 +3298,7 @@
                 const map = new Map();
                 regularActiveStaff.forEach(person => {
                     const rawCurr = person.assignments?.[activeSlot] || 'מסתובב';
+                    if (String(rawCurr).includes('לא במשמרת')) return;
                     const currHex = person.assignmentColors?.[activeSlot] || null;
                     const groupName = normalizeStationGroup(rawCurr);
                     const nextVal = nextSlot ? (person.assignments?.[nextSlot] || 'מסתובב') : null;
@@ -4881,18 +5007,21 @@
                                                             </td>
                                                             {row.map((cell, cIdx) => {
                                                                 const cellColor = rIdx > 0 ? (csvPreviewColors[rIdx]?.[cIdx] || null) : null;
+                                                                const previewBadge = rIdx > 0 && cIdx >= 2
+                                                                    ? getAssignmentBadgeStyle(cell, cellColor, csvHighlightBreaks)
+                                                                    : null;
                                                                 return (
                                                                     <td key={cIdx} className="p-1 border-l border-slate-200 dark:border-slate-700 min-w-[95px]">
                                                                         <input
                                                                             type="text"
                                                                             value={cell}
                                                                             onChange={(e) => handleUpdateCsvCell(rIdx, cIdx, e.target.value)}
-                                                                            style={cellColor ? { backgroundColor: cellColor, color: getContrastTextColor(cellColor) } : undefined}
-                                                                            className={`w-full px-2 py-1 rounded text-xs font-bold ${
+                                                                            style={previewBadge?.inlineStyle || (cellColor ? { backgroundColor: cellColor, color: getContrastTextColor(cellColor) } : undefined)}
+                                                                            className={`w-full px-2 py-1 rounded text-xs font-bold transition-colors ${
                                                                                 rIdx === 0
                                                                                     ? 'bg-slate-700 text-white text-center'
-                                                                                    : cellColor
-                                                                                        ? 'border border-black/15'
+                                                                                    : previewBadge
+                                                                                        ? `${previewBadge.bg} ${previewBadge.text} border ${previewBadge.border}`
                                                                                         : 'bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100'
                                                                             }`}
                                                                         />
