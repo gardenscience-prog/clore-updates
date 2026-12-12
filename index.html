@@ -482,17 +482,17 @@
         // ==========================================
         const DEFAULT_DAY_ID = 'day-default-1';
 
-        // שלושת תפקידי האחמ"שים הקבועים שמוצגים בסרגל העליון של הלו"ז
+        // תפקידי האחמ"שים הקבועים שמוצגים בסרגל העליון של הלו"ז
         const SHIFT_MANAGER_ROLES = [
             { key: 'guideManager', label: 'אחמ״ש/ית הדרכה', icon: '🔬' },
-            { key: 'stewardManager', label: 'אחמ״ש/ית דיילים', icon: '👔' },
-            { key: 'opsManager', label: 'אחמ״ש/ית תפעול', icon: '⭐' }
+            { key: 'assistantGuideManager', label: 'ע. אחמ״ש/ית הדרכה', icon: '🧪' },
+            { key: 'stewardManager', label: 'אחמ״ש/ית דיילים', icon: '👔' }
         ];
 
         const EMPTY_SHIFT_MANAGERS = {
             guideManager: '',
-            stewardManager: '',
-            opsManager: ''
+            assistantGuideManager: '',
+            stewardManager: ''
         };
 
         // משבצות הזמן הסטנדרטיות של יום פעילות רגיל (חצאי שעות מ-09:00 עד 16:30)
@@ -559,8 +559,8 @@
             highlightBreaks: true,
             shiftManagers: {
                 guideManager: 'נועה',
-                stewardManager: 'עומר',
-                opsManager: 'רועי'
+                assistantGuideManager: '',
+                stewardManager: 'עומר'
             },
             staff: [
                 {
@@ -612,7 +612,11 @@
                     id: day.id || `day-${idx + 1}`,
                     shiftName: day.shiftName || '',
                     timeSlots: Array.isArray(day.timeSlots) && day.timeSlots.length > 0 ? day.timeSlots : DEFAULT_TIME_SLOTS,
-                    shiftManagers: { ...EMPTY_SHIFT_MANAGERS, ...(day.shiftManagers || {}) },
+                    shiftManagers: {
+                        guideManager: day.shiftManagers?.guideManager || '',
+                        assistantGuideManager: day.shiftManagers?.assistantGuideManager || '',
+                        stewardManager: day.shiftManagers?.stewardManager || ''
+                    },
                     staff: Array.isArray(day.staff) ? day.staff : []
                 }));
                 const hasActive = normalizedDays.some(d => d.id === raw.activeDayId);
@@ -629,7 +633,11 @@
                     id: raw.id || DEFAULT_DAY_ID,
                     shiftName: raw.shiftName || '',
                     timeSlots: Array.isArray(raw.timeSlots) && raw.timeSlots.length > 0 ? raw.timeSlots : DEFAULT_TIME_SLOTS,
-                    shiftManagers: { ...EMPTY_SHIFT_MANAGERS, ...(raw.shiftManagers || {}) }
+                    shiftManagers: {
+                        guideManager: raw.shiftManagers?.guideManager || '',
+                        assistantGuideManager: raw.shiftManagers?.assistantGuideManager || '',
+                        stewardManager: raw.shiftManagers?.stewardManager || ''
+                    }
                 };
                 return {
                     revision: raw.revision || 1,
@@ -638,6 +646,49 @@
                 };
             }
             return DEFAULT_SCHEDULE_DATA;
+        }
+
+        // מזהה מתוך טקסט תפקיד או משבצת האם מדובר באחמ"ש הדרכה, ע. אחמ"ש הדרכה או אחמ"ש דיילים
+        function classifyManagerLabel(rawText, fallbackRole = '') {
+            const str = String(rawText || '').trim();
+            if (!str) return null;
+            const hasManagerWord = str.includes('אחמ"ש') || str.includes('אחמ״ש') || str.includes('אחמש');
+            if (!hasManagerWord) return null;
+            const isAssistant = /(?:^|[\s.-])ע(?:[.\s-]|$)|עוזר/.test(str);
+            if (isAssistant) return 'assistantGuideManager';
+            if (str.includes('הדרכ') || str.includes('מדריכ')) return 'guideManager';
+            if (str.includes('דייל')) return 'stewardManager';
+            if (String(fallbackRole).includes('דייל')) return 'stewardManager';
+            return 'guideManager';
+        }
+
+        // משלים אוטומטית את שמות האחמ"ש ועוזר האחמ"ש מתוך שורות הצוות אם טרם הועברו לסרגל העליון
+        function getResolvedShiftBoard(board) {
+            if (!board) return board;
+            const managers = {
+                guideManager: board.shiftManagers?.guideManager || '',
+                assistantGuideManager: board.shiftManagers?.assistantGuideManager || '',
+                stewardManager: board.shiftManagers?.stewardManager || ''
+            };
+
+            (board.staff || []).forEach(person => {
+                const name = String(person?.name || '').trim();
+                if (!name) return;
+                const roleKeyFromRole = classifyManagerLabel(person.role, person.role);
+                const managerSlotVal = Object.values(person.assignments || {})
+                    .map(v => String(v || '').trim())
+                    .find(v => classifyManagerLabel(v) !== null) || '';
+                const roleKeyFromSlot = classifyManagerLabel(managerSlotVal, person.role);
+                const detectedKey = roleKeyFromRole || roleKeyFromSlot;
+                if (detectedKey && !managers[detectedKey]) {
+                    managers[detectedKey] = name;
+                }
+            });
+
+            return {
+                ...board,
+                shiftManagers: managers
+            };
         }
 
         // מחזיר סיכום של שעות ההתחלה והסיום של משמרת (למשל "09:00-17:00")
@@ -765,6 +816,19 @@
             return yiq >= 145 ? '#0f172a' : '#ffffff';
         }
 
+        // בודק האם צבע הרקע של התא הוא שחור (או כהה מאוד הקרוב לשחור)
+        function isBlackBackgroundHex(hexColor) {
+            if (!hexColor || typeof hexColor !== 'string') return false;
+            const hex = hexColor.replace('#', '').trim();
+            if (hex.length !== 6) return false;
+            const r = parseInt(hex.substring(0, 2), 16);
+            const g = parseInt(hex.substring(2, 4), 16);
+            const b = parseInt(hex.substring(4, 6), 16);
+            if (isNaN(r) || isNaN(g) || isNaN(b)) return false;
+            const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+            return brightness <= 45 && Math.max(r, g, b) <= 55;
+        }
+
         // מתאים אייקון וצבע לכל סוג שיבוץ (הפסקה, מודיעין, מופע, הדרכה, או צבע מקורי מאקסל)
         function getAssignmentBadgeStyle(val, customHex = null, highlightBreaks = true) {
             const textVal = String(val || '').trim();
@@ -824,7 +888,7 @@
             const registerPair = (rawText, rawColor) => {
                 const key = String(rawText || '').trim();
                 const hex = String(rawColor || '').trim();
-                if (!key || !hex || key === '-' || key.includes('הפסקה')) return;
+                if (!key || !hex || key === '-' || key.includes('הפסקה') || key.includes('לא במשמרת') || isBlackBackgroundHex(hex)) return;
                 map.set(key, hex);
             };
 
@@ -1042,35 +1106,29 @@
                     continue;
                 }
 
-                // זיהוי שורות אחמ"שים מתוך הטבלה והעברתם לסרגל העליון
-                if (name.includes('אחמ"ש') || name.includes('אחמ״ש')) {
+                // זיהוי שורות אחמ"שים ועוזרי אחמ"ש מתוך הטבלה והעברתם לסרגל העליון
+                const rowManagerKey = classifyManagerLabel(name, currentSectionRole);
+                if (rowManagerKey) {
                     const firstVal = activeTimeColIndices.map(cIdx => String(row[cIdx] || '').trim()).find(Boolean) || '';
-                    if (firstVal) {
-                        if ((name.includes('הדרכ') || name.includes('מדריכ')) && !parsedManagersFromGrid.guideManager) parsedManagersFromGrid.guideManager = firstVal;
-                        else if (name.includes('דייל') && !parsedManagersFromGrid.stewardManager) parsedManagersFromGrid.stewardManager = firstVal;
-                        else if (name.includes('תפעול') && !parsedManagersFromGrid.opsManager) parsedManagersFromGrid.opsManager = firstVal;
+                    if (firstVal && !parsedManagersFromGrid[rowManagerKey]) {
+                        parsedManagersFromGrid[rowManagerKey] = firstVal;
                     }
                     continue;
                 }
 
-                // זיהוי אוטומטי של אחמ"ש מתוך שורת עובד רגילה כאשר בחלק מהשעות מופיע תפקיד אחמ"ש
+                // זיהוי אוטומטי של אחמ"ש או ע. אחמ"ש מתוך שורת עובד רגילה
                 const managerCellVal = activeTimeColIndices
                     .map(cIdx => String(row[cIdx] || '').trim())
-                    .find(v => v.includes('אחמ"ש') || v.includes('אחמ״ש')) || '';
+                    .find(v => classifyManagerLabel(v) !== null) || '';
 
                 const rawRole = roleColIdx !== -1 ? String(row[roleColIdx] || '').trim() : '';
                 const role = rawRole
                     ? ((rawRole.includes('הדרכ') || rawRole.includes('מדריכ')) ? 'הדרכה' : 'דיילים')
                     : ((managerCellVal.includes('הדרכ') || managerCellVal.includes('מדריכ')) ? 'הדרכה' : managerCellVal.includes('דייל') ? 'דיילים' : currentSectionRole);
 
-                if (managerCellVal) {
-                    if (managerCellVal.includes('תפעול') && !parsedManagersFromGrid.opsManager) {
-                        parsedManagersFromGrid.opsManager = name;
-                    } else if ((managerCellVal.includes('הדרכ') || managerCellVal.includes('מדריכ') || role === 'הדרכה') && !parsedManagersFromGrid.guideManager) {
-                        parsedManagersFromGrid.guideManager = name;
-                    } else if ((managerCellVal.includes('דייל') || role === 'דיילים') && !parsedManagersFromGrid.stewardManager) {
-                        parsedManagersFromGrid.stewardManager = name;
-                    }
+                const detectedManagerKey = classifyManagerLabel(rawRole, role) || classifyManagerLabel(managerCellVal, role);
+                if (detectedManagerKey && !parsedManagersFromGrid[detectedManagerKey]) {
+                    parsedManagersFromGrid[detectedManagerKey] = name;
                 }
 
                 if (staffByName.has(name)) {
@@ -1078,9 +1136,16 @@
                     bestExtractedSlots.forEach((slot, idx) => {
                         const cIdx = activeTimeColIndices[idx];
                         const cellVal = String(row[cIdx] || '').trim();
-                        if (cellVal) {
+                        const hex = colorGrid?.[r]?.[cIdx] || null;
+                        const isBlackCell = isBlackBackgroundHex(hex);
+                        if (isBlackCell) {
+                            const prevVal = existingPerson.assignments[slot];
+                            if (!prevVal || prevVal === 'מסתובב' || prevVal === 'לא במשמרת') {
+                                existingPerson.assignments[slot] = 'לא במשמרת';
+                                delete existingPerson.assignmentColors[slot];
+                            }
+                        } else if (cellVal) {
                             existingPerson.assignments[slot] = cellVal;
-                            const hex = colorGrid?.[r]?.[cIdx] || null;
                             if (hex) existingPerson.assignmentColors[slot] = hex;
                         }
                     });
@@ -1095,9 +1160,14 @@
                 bestExtractedSlots.forEach((slot, idx) => {
                     const cIdx = activeTimeColIndices[idx];
                     const cellVal = String(row[cIdx] || '').trim();
-                    assignments[slot] = cellVal || 'מסתובב';
                     const hex = colorGrid?.[r]?.[cIdx] || null;
-                    if (hex) assignmentColors[slot] = hex;
+                    const isBlackCell = isBlackBackgroundHex(hex);
+                    if (isBlackCell) {
+                        assignments[slot] = 'לא במשמרת';
+                    } else {
+                        assignments[slot] = cellVal || 'מסתובב';
+                        if (hex) assignmentColors[slot] = hex;
+                    }
                 });
 
                 const personObj = {
@@ -1217,16 +1287,46 @@
 
             const slicedText = [];
             const slicedColors = [];
+            const headerRowsSet = new Set();
+            const timeColsSet = new Set();
+
             for (let r = rMin; r <= rMax; r++) {
                 const rowText = [];
                 const rowColors = [];
+                let timeCount = 0;
                 for (let c = cMin; c <= cMax; c++) {
-                    rowText.push(sheetGrid[r]?.[c] ?? '');
+                    const val = sheetGrid[r]?.[c] ?? '';
+                    if (extractTimeSlotFromCell(val) !== null) {
+                        timeCount += 1;
+                        timeColsSet.add(c - cMin);
+                    }
+                    rowText.push(val);
                     rowColors.push(sheetColors[r]?.[c] ?? null);
+                }
+                if (timeCount >= 2) {
+                    headerRowsSet.add(r - rMin);
                 }
                 slicedText.push(rowText);
                 slicedColors.push(rowColors);
             }
+
+            // המרה אוטומטית של תאים בעלי רקע שחור במשבצות השיבוץ ל-"לא במשמרת"
+            const firstHeaderIdx = headerRowsSet.size > 0 ? Math.min(...headerRowsSet) : 0;
+            for (let r = firstHeaderIdx + 1; r < slicedText.length; r++) {
+                if (headerRowsSet.has(r)) continue;
+                for (let c = 0; c < slicedText[r].length; c++) {
+                    if (timeColsSet.size > 0 && !timeColsSet.has(c)) continue;
+                    const hex = slicedColors[r]?.[c] || null;
+                    if (isBlackBackgroundHex(hex)) {
+                        const currText = String(slicedText[r][c] || '').trim();
+                        if (!currText || currText === '-') {
+                            slicedText[r][c] = 'לא במשמרת';
+                        }
+                        slicedColors[r][c] = null;
+                    }
+                }
+            }
+
             return { slicedText, slicedColors };
         }
 
@@ -1376,6 +1476,10 @@
                 const fg = style.fgColor || style.fill?.fgColor;
                 const bg = style.bgColor || style.fill?.bgColor;
 
+                if (patternType === 'solid' && fg?.auto) {
+                    return '#000000';
+                }
+
                 return resolveExcelColorObject(fg, workbook) || resolveExcelColorObject(bg, workbook);
             } catch (e) {
                 return null;
@@ -1495,7 +1599,7 @@
                 : 'bg-slate-300 ring-1 ring-slate-400/50';
         }
 
-        // בודק האם עובד/ת משמשים כאחמ"שים בלבד ללא משבצות נוספות (כדי להשאיר בטבלה אחמ"ש שיש לו גם משימות נוספות)
+        // בודק האם עובד/ת משמשים כאחמ"שים או עוזרי אחמ"ש שהועברו לסרגל העליון (ולכן אינם מוצגים ברשימת העובדים ובמסך ה-TV)
         function isPersonShiftManager(person, shiftManagers = EMPTY_SHIFT_MANAGERS) {
             if (!person) return false;
             const cleanName = String(person.name || '').trim();
@@ -1503,18 +1607,20 @@
             const managers = Object.values(shiftManagers || {})
                 .map(v => String(v || '').trim())
                 .filter(Boolean);
-            const isListedAsManager = managers.some(m => m === cleanName || cleanName.includes(m) || m.includes(cleanName));
-            if (!isListedAsManager) return false;
+            if (managers.some(m => m === cleanName || cleanName.includes(m) || m.includes(cleanName))) {
+                return true;
+            }
 
             const assignmentValues = Object.values(person.assignments || {})
                 .map(v => String(v || '').trim())
                 .filter(v => v && v !== '-' && !v.includes('לא במשמרת'));
-            if (assignmentValues.length === 0) return true;
+            const hasManagerLabel = assignmentValues.some(v => classifyManagerLabel(v) !== null);
+            if (!hasManagerLabel) return false;
 
-            const hasOtherDuties = assignmentValues.some(
-                v => !v.includes('אחמ"ש') && !v.includes('אחמ״ש') && v !== 'מסתובב'
+            const hasNonManagerStation = assignmentValues.some(
+                v => classifyManagerLabel(v) === null && !v.includes('הפסקה') && v !== 'מסתובב'
             );
-            return !hasOtherDuties;
+            return !hasNonManagerStation;
         }
 
         // ממיין את אנשי הצוות לפי תפקיד (דיילים / הדרכה) ולפי סדר שעת ההפסקה הראשונה שלהם
@@ -1724,6 +1830,7 @@
 
         // שקופית קבועה 1 במסך TV: הצגת המדריכים והדיילים מקובצים לפי עמדות ומיקומים בזמן אמת
         function TvScheduleStationsSlide({ shiftBoard, slideKey }) {
+            const resolvedBoard = useMemo(() => getResolvedShiftBoard(shiftBoard), [shiftBoard]);
             const containerRef = useRef(null);
             const gridRef = useRef(null);
             const [layoutCfg, setLayoutCfg] = useState({
@@ -1741,18 +1848,18 @@
                 return () => window.removeEventListener('resize', onResize);
             }, []);
 
-            const timeSlots = shiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
-            const highlightBreaks = shiftBoard.highlightBreaks !== false;
+            const timeSlots = resolvedBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
+            const highlightBreaks = resolvedBoard.highlightBreaks !== false;
             const currentIdx = getCurrentHalfHourIndex(timeSlots);
             const currentSlot = timeSlots[currentIdx] || timeSlots[0];
             const nextSlot = currentIdx + 1 < timeSlots.length ? timeSlots[currentIdx + 1] : null;
 
-            // קיבוץ אנשי הצוות לפי העמדה הנוכחית שלהם ומיון העמדות לפי סדר חשיבות
+            // קיבוץ אנשי הצוות לפי העמדה הנוכחית שלהם ומיון העמדות לפי סדר חשיבות (ללא אחמ"שים ועוזרי אחמ"ש)
             const stationGroups = useMemo(() => {
                 const map = new Map();
-                (shiftBoard.staff || [])
+                (resolvedBoard.staff || [])
                     .filter(person => {
-                        if (isPersonShiftManager(person, shiftBoard.shiftManagers)) return false;
+                        if (isPersonShiftManager(person, resolvedBoard.shiftManagers)) return false;
                         const currVal = String(person.assignments?.[currentSlot] || '').trim();
                         if (currVal.includes('לא במשמרת')) return false;
                         return true;
@@ -1772,7 +1879,6 @@
                     });
 
                 const priorityOrder = [
-                    'אחמ"ש', 'אחמ"שית',
                     'מודיעין', 'מודיעין עילית', 'לובי',
                     'הדרכות קצרות',
                     'כרומטוגרפיה', 'מיקרוסקופים', 'אולטראסאט', 'מופע הדגמות', 'מתגבר מופע', 'מתגברת מופע', 'אופס טעינו',
@@ -1790,7 +1896,7 @@
                     if (pa !== pb) return pa - pb;
                     return a[0].localeCompare(b[0], 'he');
                 });
-            }, [shiftBoard, currentSlot, nextSlot]);
+            }, [resolvedBoard, currentSlot, nextSlot]);
 
             useLayoutEffect(() => {
                 const container = containerRef.current;
@@ -1864,13 +1970,13 @@
                             <span className="bg-teal-100 text-teal-800 px-3.5 py-1 rounded-xl text-sm sm:text-base font-extrabold border border-teal-200">
                                 📍 מדריכים ודיילים לפי עמדות ומיקומים
                             </span>
-                            {shiftBoard.shiftName && (
+                            {resolvedBoard.shiftName && (
                                 <span className="bg-purple-100 text-purple-900 px-3 py-1 rounded-xl text-xs sm:text-sm font-extrabold border border-purple-200">
-                                    🕒 {shiftBoard.shiftName}
+                                    🕒 {resolvedBoard.shiftName}
                                 </span>
                             )}
                             <span className="text-sm sm:text-base font-bold text-slate-600">
-                                {shiftBoard.title}
+                                {resolvedBoard.title}
                             </span>
                         </div>
                         <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
@@ -1883,6 +1989,10 @@
                                 </span>
                             )}
                         </div>
+                    </div>
+
+                    <div className="shrink-0">
+                        <ShiftManagersBar shiftManagers={resolvedBoard.shiftManagers} compact={true} lightTvMode={true} />
                     </div>
 
                     <div
@@ -2016,13 +2126,14 @@
 
         // שקופית קבועה 2 במסך TV: טבלת הלו"ז היומית המלאה של כל הצוות
         function TvScheduleTableSlide({ shiftBoard, slideKey }) {
-            const timeSlots = shiftBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
-            const highlightBreaks = shiftBoard.highlightBreaks !== false;
+            const resolvedBoard = useMemo(() => getResolvedShiftBoard(shiftBoard), [shiftBoard]);
+            const timeSlots = resolvedBoard.timeSlots || DEFAULT_SHIFT_BOARD.timeSlots;
+            const highlightBreaks = resolvedBoard.highlightBreaks !== false;
             const currentIdx = getCurrentHalfHourIndex(timeSlots);
             const currentSlot = timeSlots[currentIdx] || timeSlots[0];
             const nextSlot = currentIdx + 1 < timeSlots.length ? timeSlots[currentIdx + 1] : null;
             const staff = sortStaffByBreakOrder(
-                (shiftBoard.staff || []).filter(person => !isPersonShiftManager(person, shiftBoard.shiftManagers)),
+                (resolvedBoard.staff || []).filter(person => !isPersonShiftManager(person, resolvedBoard.shiftManagers)),
                 timeSlots
             );
 
@@ -2038,13 +2149,13 @@
                             <span className="bg-indigo-100 text-indigo-800 px-3.5 py-1 rounded-xl text-sm sm:text-base font-extrabold border border-indigo-200">
                                 📊 טבלת לו״ז מלאה
                             </span>
-                            {shiftBoard.shiftName && (
+                            {resolvedBoard.shiftName && (
                                 <span className="bg-purple-100 text-purple-900 px-3 py-1 rounded-xl text-xs sm:text-sm font-extrabold border border-purple-200">
-                                    🕒 {shiftBoard.shiftName}
+                                    🕒 {resolvedBoard.shiftName}
                                 </span>
                             )}
                             <span className="text-sm sm:text-base font-bold text-slate-600">
-                                {shiftBoard.title}
+                                {resolvedBoard.title}
                             </span>
                         </div>
                         <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
@@ -2060,7 +2171,7 @@
                     </div>
 
                     <div className="shrink-0">
-                        <ShiftManagersBar shiftManagers={shiftBoard.shiftManagers} compact={true} lightTvMode={true} />
+                        <ShiftManagersBar shiftManagers={resolvedBoard.shiftManagers} compact={true} lightTvMode={true} />
                     </div>
 
                     <div className="flex-1 min-h-0 overflow-auto rounded-2xl border-2 border-slate-300">
@@ -2269,11 +2380,11 @@
             });
             const [confirmDeleteDayId, setConfirmDeleteDayId] = useState(null);
             const [tvForceShowSchedule, setTvForceShowSchedule] = useState(false);
-
-            // חישוב המשמרת הפעילה מתוך רשימת הימים והמשמרות
+            // חישוב המשמרת הפעילה מתוך רשימת הימים והמשמרות (כולל העברה אוטומטית של אחמ"ש ועוזר אחמ"ש לסרגל העליון)
             const activeShiftBoard = useMemo(() => {
                 const days = scheduleData.days || [DEFAULT_SHIFT_BOARD];
-                return days.find(d => d.id === selectedScheduleDayId) || days[0];
+                const rawActive = days.find(d => d.id === selectedScheduleDayId) || days[0];
+                return getResolvedShiftBoard(rawActive);
             }, [scheduleData, selectedScheduleDayId]);
 
             // איתור כל המשמרות שמתקיימות באותו התאריך של המשמרת הנבחרת (למשל בוקר + ערב)
@@ -2418,6 +2529,13 @@
                     safeSessionRemove('garden_tv_mode');
                 }
             }, [viewMode]);
+
+            // החזרה אוטומטית מהארכיון ללוח הראשי אם המשתמש אינו במצב מנהל
+            useEffect(() => {
+                if (!isAdmin && viewMode === 'archive') {
+                    setViewMode('weekly');
+                }
+            }, [isAdmin, viewMode]);
 
             // סנכרון בזמן אמת מול מסד הנתונים בענן (Firebase Firestore)
             useEffect(() => {
@@ -3773,7 +3891,7 @@
                                     { id: 'weekly', label: 'עדכוני השבוע', icon: '🗓️', count: weeklyNotices.length },
                                     { id: 'all', label: 'כל המודעות', icon: '📋', count: activeNotices.length },
                                     { id: 'schedule', label: 'לוח שיבוצים', icon: '📍', count: (scheduleData.days || []).length },
-                                    { id: 'archive', label: 'ארכיון', icon: '🗄️', count: archivedNotices.length }
+                                    ...(isAdmin ? [{ id: 'archive', label: 'ארכיון', icon: '🗄️', count: archivedNotices.length }] : [])
                                 ].map(tab => (
                                     <button
                                         key={tab.id}
@@ -4245,8 +4363,8 @@
                                     </div>
                                 )}
                             </section>
-                        ) : viewMode === 'archive' ? (
-                            /* תצוגת ארכיון המודעות */
+                        ) : viewMode === 'archive' && isAdmin ? (
+                            /* תצוגת ארכיון המודעות (למנהלים בלבד) */
                             <section className="space-y-4">
                                 <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">🗄️ ארכיון מודעות ({archivedNotices.length})</h2>
                                 {archivedNotices.length === 0 ? (
@@ -4927,11 +5045,11 @@
                                     </div>
                                 )}
 
-                                {/* הזנת שמות אחמ"ש הדרכה, אחמ"ש דיילים ואחמ"ש תפעול */}
+                                {/* הזנת שמות אחמ"ש הדרכה, ע. אחמ"ש הדרכה ואחמ"ש דיילים */}
                                 <div className="mb-3 p-3 rounded-2xl bg-purple-50/80 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/80 shrink-0">
                                     <div className="flex items-center justify-between mb-2">
                                         <span className="text-xs font-extrabold text-purple-900 dark:text-purple-200">
-                                            ⭐ סרגל אחמ״שים קבוע בראש הלו״ז (יישארו מחוץ לטבלת המדריכים/דיילים):
+                                            ⭐ סרגל אחמ״שים קבוע בראש הלו״ז (יישארו מחוץ לטבלת המדריכים/דיילים ולמסך הטלוויזיה):
                                         </span>
                                     </div>
                                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
